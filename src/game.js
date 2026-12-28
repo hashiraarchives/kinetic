@@ -1,0 +1,446 @@
+import { armory } from './armory.js'
+import { audio, mixer } from './audioService.js'
+import { eventsPanel } from './hubActivities.js'
+import { profiles } from './profileService.js'
+import { profilePanel } from './profileUI.js'
+import { portrait, renderView } from './animation.js'
+import { hub } from './hub.js'
+import { arena } from './combatSystem.js'
+import { $, cam, canvas, r, scene, drills, park, school } from './world.js'
+import { Game } from './modeManager.js'
+import { bind } from './input.js'
+import { items } from './building.js'
+
+const art = [
+  'M12 23V12a2 2 0 0 1 4 0v8V7a2 2 0 0 1 4 0v12V6a2 2 0 0 1 4 0v14V9a2 2 0 0 1 4 0v13l2-4q4-3 4 1l-5 12-5 4H14L6 23q-2-6 3-3Z',
+  'M5 12 20 5 35 12V29L20 36 5 29Z M5 12 20 19 35 12 M20 19V36',
+  'M5 12H35 M8 12V32 M32 12V32 M8 22H32',
+  'M3 15 29 9 37 13V27L11 33 3 29Z M3 15 11 19 37 13 M11 19V33',
+  'M12 8 21 4 30 8V32L21 36 12 32Z M12 8 21 12 30 8 M21 12V36',
+  'M5 9 34 4V31L5 36Z M13 15 18 20 13 25 M22 13 27 18 22 23',
+  'M3 21 15 12 37 18 26 28Z M3 21V26L26 33 37 23V18 M26 28V33',
+  'M4 29 18 24 36 29 21 35Z M17 28V5L32 10 17 16Z',
+  'M6 33V7H34V33 M10 33V11H30V33 M5 33H35',
+]
+$('hotbar').innerHTML = art
+  .map(
+    (d, i) =>
+      '<div class="slot" aria-label="' +
+      items[i + 1][0] +
+      '"><span>' +
+      (i + 1) +
+      '</span><svg viewBox="0 0 40 40" fill="#ffffff10" stroke="' +
+      [
+        '#f7e9d6',
+        '#e2e6ed',
+        '#ff834a',
+        '#ffd1a0',
+        '#d1dded',
+        '#ff834a',
+        '#48eac3',
+        '#64d5ff',
+        '#8bffcf',
+      ][i] +
+      '" stroke-width="2.3"><path d="' +
+      d +
+      '"/></svg></div>',
+  )
+  .join('')
+export const game = new Game()
+game.input = bind(canvas, game)
+const panel = document.querySelector('article')
+const overlay = $('overlay')
+let lastLayout = ''
+function controls() {
+  const building = game.builder.slot > 1
+  const layout = [game.mode, building, game.first].join()
+  if (lastLayout === layout) return
+  lastLayout = layout
+  const rows = [
+    ['W A S D', 'Move'],
+    ['Shift', 'Sprint'],
+    ['Space', 'Jump / kick'],
+    ['Space ×2', 'Front flip'],
+    ['A×2 D×2', 'Dash'],
+  ]
+  if (game.adventure)
+    rows.push(
+      ['E', 'Pick up / vault'],
+      ['1', 'Acrobatics'],
+      ['2', 'Bow · hold LMB'],
+      ['3', 'Spear · LMB / RMB'],
+      ['4', 'Blade · RMB blink'],
+      ['5', 'Tonic'],
+      ['RMB', 'Fan / throw / blink'],
+      ['C', 'Roll / tuck'],
+    )
+  else if (building)
+    rows.push(
+      ['RMB', 'Place'],
+      ['LMB', 'Remove'],
+      ['Q', 'Rotate'],
+      ['1', 'Parkour'],
+    )
+  else
+    rows.push(
+      ['E', 'Vault / grab'],
+      ['C', 'Tuck / roll'],
+      ['RMB Space', 'Backflip'],
+      ['RMB A/D', 'Cartwheel'],
+      ['RMB C', 'Handstand'],
+    )
+  if (game.creative)
+    rows.push(
+      ['Space ×2', 'Flight'],
+      ['Space / C', 'Up / down'],
+      ['Esc', 'Save / load'],
+    )
+  rows.push(
+    ['V', game.first ? 'Third person' : 'First person'],
+    ['R', 'Respawn'],
+  )
+  game.controls.innerHTML = rows
+    .map(
+      ([key, name]) =>
+        '<div>' +
+        key
+          .split(' ')
+          .map((l) => '<kbd>' + l + '</kbd>')
+          .join('') +
+        '</div>' +
+        name,
+    )
+    .join('')
+  document.body.classList.toggle('creative', game.creative)
+  document.body.classList.toggle('play', game.play)
+}
+function resume(lock = true) {
+  if (game.busy) return
+  if (game.adventure && game.done) return menu('defeat')
+  game.page = ''
+  document.body.classList.remove('theming')
+  document.body.classList.remove('preview')
+  game.paused = false
+  overlay.hidden = true
+  document.activeElement?.blur()
+  if (lock) game.input.lock()
+}
+function go(mode, i = 0, custom = false) {
+  game.switch(mode, i, custom)
+  resume()
+}
+function menu(page, msg = '') {
+  game.page = page
+  document.body.classList.toggle('theming', page === 'events')
+  document.body.classList.toggle('preview', page === 'wardrobe')
+  if (game.adventure) {
+    game.combat.record()
+    game.combat.select(game.combat.slot)
+  }
+  game.paused = true
+  game.input.release()
+  overlay.hidden = false
+  panel.replaceChildren()
+  const el = (type, label, parent = panel) => {
+    let e = document.createElement(type)
+    e.textContent = label
+    parent.append(e)
+    return e
+  }
+  const btn = (label, fn, parent = panel, primary = false) => {
+    let b = el('button', label, parent)
+    b.onclick = fn
+    if (primary) b.className = 'primary'
+  }
+  const grid = () => {
+    let g = el('div', '')
+    g.className = 'grid'
+    return g
+  }
+  el('small', 'KINETIC   /   ' + game.mode.toUpperCase())
+  el(
+    'h1',
+    {
+      pause: 'Paused',
+      forge: 'Armory',
+      events: 'Hub events',
+      profile: 'Player profile',
+      login: 'Local sign in',
+      import: 'Import profile',
+      wardrobe: 'Wardrobe',
+      defeat: 'Hunt ended',
+      modes: 'Choose mode',
+      lessons: 'Training',
+      courses: 'Play course',
+      finish: 'Course complete',
+      help: 'Movement guide',
+      replace: 'Replace course?',
+      library: 'Saved courses',
+    }[page],
+  )
+  if (msg) el('p', msg)
+  if (page === 'forge') return armory({ el, btn, menu, resume, panel })
+  if (page === 'events')
+    return eventsPanel({ el, btn, grid, game, menu, resume, panel })
+  if (['profile', 'wardrobe', 'login', 'import'].includes(page))
+    return profilePanel({ el, btn, grid, game, page, menu, resume, panel })
+  if (page === 'defeat') {
+    const c = game.combat
+    el(
+      'p',
+      'Wave ' +
+        c.wave +
+        ' · ' +
+        c.kills +
+        ' kills · ' +
+        c.score +
+        ' pts · ' +
+        Math.floor(c.time) +
+        ' s',
+    )
+    btn('Hunt again', () => go('Adventure'), panel, true)
+    btn('Return to Hub', () => go('Hub'))
+    return
+  }
+  const builder = game.builder
+  if (page === 'finish') {
+    el(
+      'p',
+      'Time ' +
+        game.time.toFixed(2) +
+        ' s · Personal best ' +
+        game.best.toFixed(2) +
+        ' s',
+    )
+    btn('Run again', () => go('Play', 0, game.custom), panel, true)
+    btn('Choose course', () => menu('courses'))
+    btn('Central Hub', () => go('Hub'))
+    return
+  }
+  if (page === 'modes') {
+    btn('Central Hub', () => go('Hub'), panel, true)
+    btn('Training', () => menu('lessons'))
+    btn('Play', () => menu('courses'))
+    btn('Creative sandbox', () => go('Creative'))
+    btn('Adventure · Monsters & loot', () => go('Adventure'))
+    btn('Wardrobe', () => menu('wardrobe'))
+    btn('Player profile', () => menu('profile'))
+    if (game.mode === 'Hub') btn('Armory · Forge', () => menu('forge'))
+    if (game.mode === 'Hub') btn('Hub events · Skyline', () => menu('events'))
+  } else if (page === 'courses') {
+    btn('Summit · Five checkpoints', () => go('Play'), panel, true)
+    if (builder.gates.length === 2)
+      btn('My course · ' + builder.pieces.length + ' pieces', () =>
+        go('Play', 0, true),
+      )
+    else
+      el(
+        'p',
+        'Place a start and finish gate in Creative to run your custom course.',
+      )
+    btn('Open Creative', () => go('Creative'))
+    btn('All modes', () => menu('modes'))
+  } else if (page === 'lessons') {
+    let medals = 0
+    try {
+      medals = profiles.current.stats.medals || 0
+    } catch {}
+    drills.forEach(([title], i) =>
+      btn('0' + (i + 1) + '　' + title + (medals & (1 << i) ? '　✓' : ''), () =>
+        go('Training', i),
+      ),
+    )
+    btn('All modes', () => menu('modes'))
+  } else if (page === 'help') {
+    el(
+      'p',
+      'Press Space again in the air to front flip. A wall run, grab or landing refreshes it. In Creative, wait 300 ms before the second press to avoid toggling flight.',
+    )
+    el(
+      'p',
+      'Double-tap A or D, or press Shift + C with a direction to dash. Turn toward your strafe in the air to gain speed.',
+    )
+    for (let line of [
+      'Click the world to capture the mouse. Esc releases it. V changes view. B toggles hints.',
+      'Sprint into a rail with E. Face a wall and hold E to climb, or grab a ledge in the air. Face outward at an edge and press E to hang.',
+      'A / D shimmy. Space pulls up or kicks off a wall. Sprint along a panel in the air with E to wall-run. C drops, crouches, tucks or rolls on impact.',
+      'With empty hands hold right click and tap Space, A / D or C to flip, cartwheel or toggle handstand. Balance with A / D.',
+      'In Creative use 1–9 or scroll. Right click places, left click removes, Q rotates. Double-tap Space to fly, then use Space / C for height. Select 1 to test.',
+    ])
+      el('p', line)
+    btn('Back', () => menu('pause'))
+  } else if (page === 'library') {
+    if (!profiles.current.courses.length) el('p', 'No courses saved yet.')
+    for (const c of profiles.current.courses)
+      btn(c.title, () => {
+        pending = c.json
+        menu('replace', 'Open ' + c.title + '?')
+      })
+    btn('Back', () => menu('pause'))
+  } else if (page === 'replace') {
+    btn('Replace current build', () => {
+      try {
+        builder.load(pending)
+        game.switch('Creative')
+        menu('pause', 'Course loaded.')
+      } catch (err) {
+        menu('pause', err.message)
+      }
+      pending = undefined
+    })
+    btn('Keep current build', () => {
+      pending = undefined
+      menu('pause')
+    })
+  } else {
+    btn('Resume', () => resume(), panel, true)
+    const quick = grid()
+    btn('Switch mode', () => menu('modes'), quick)
+    btn('Movement guide', () => menu('help'), quick)
+    btn('Wardrobe', () => menu('wardrobe'), quick)
+    btn('Player profile', () => menu('profile'), quick)
+    if (game.mode === 'Hub') btn('Armory · Forge', () => menu('forge'))
+    if (game.mode === 'Hub') btn('Hub events · Skyline', () => menu('events'))
+    mixer(el, grid, btn)
+    if (game.adventure)
+      el(
+        'p',
+        'Hold LMB to draw the bow or tap to thrust and slash. RMB fires a fan, charges a spear throw or blinks. Chain parkour to restore Flow. Jump red rings. Use slot 5 to heal.',
+      )
+    if (game.training) btn('Select lesson', () => menu('lessons'))
+    if (game.play) btn('Restart course', () => go('Play', 0, game.custom))
+    if (game.creative) {
+      el(
+        'p',
+        'First gate starts the run. Second gate finishes it. Name a course to save it. Reusing a name replaces that save.',
+      )
+      const title = el('input', '')
+      title.placeholder = 'Course name'
+      title.maxLength = 36
+      const g = grid()
+      btn(
+        'Save locally',
+        () => {
+          try {
+            builder.save(title.value.trim() || 'My course')
+            menu('pause', 'Saved ' + builder.pieces.length + ' pieces locally.')
+          } catch (err) {
+            menu('pause', err.message)
+          }
+        },
+        g,
+      )
+      btn(
+        'Load saved',
+        () => {
+          menu('library')
+        },
+        g,
+      )
+      btn('Export JSON', () => builder.export(), g)
+      btn('Import JSON', () => $('file').click(), g)
+      if (builder.gates.length === 2)
+        btn('Play my course', () => go('Play', 0, true))
+      btn('Clear build', () => {
+        pending = '{"version":1,"pieces":[]}'
+        menu(
+          'replace',
+          'Clear all placed items? Your local save stays available.',
+        )
+      })
+    }
+    return
+  }
+  btn('Resume', () => (game.done && game.play ? menu('finish') : resume()))
+}
+let pending
+$('file').onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    if (file.size > 150000) throw Error('The file exceeds 150 KB.')
+    pending = await file.text()
+    menu(
+      'replace',
+      'Import ' + file.name + '? Invalid files leave your build unchanged.',
+    )
+  } catch (err) {
+    menu('pause', err.message)
+  }
+}
+$('hubInfo').onclick = () => menu('events')
+$('profile').onclick = () => menu('profile')
+game.menu = menu
+game.resume = () => (game.done && game.play ? menu('finish') : resume())
+$('pause').onclick = () => menu('pause')
+$('modes').onclick = () => menu('modes')
+$('hud').onclick = () => game.toggleControls()
+$('lessons').onclick = () => menu('lessons')
+// Adapt WebGL pixel cost gradually, with hysteresis to avoid oscillation.
+let average = 1 / 60,
+  samples = 0
+function adaptQuality(dt) {
+  if (!r.isWebGLRenderer || game.paused || dt > 0.1) return
+  average += (dt - average) * 0.05
+  if (++samples < 120) return
+  samples = 0
+  const ratio = r.getPixelRatio(),
+    budget = Math.min(devicePixelRatio, 1.4)
+  const target =
+    average > 0.021
+      ? Math.max(0.78, ratio - 0.15)
+      : average < 0.0175
+        ? Math.min(budget, ratio + 0.08)
+        : ratio
+  if (Math.abs(target - ratio) > 0.02) r.setPixelRatio(target)
+}
+let last = performance.now(),
+  elapsed = 0,
+  lastUser = ''
+function frame(now) {
+  const dt = Math.min(0.2, (now - last) / 1000)
+  last = now
+  adaptQuality(dt)
+  audio.update(game)
+  if (game.page === 'events') {
+    cam.position.set(3, 3.55, 6.7)
+    cam.lookAt(1.6, 2.75, 16)
+    cam.updateMatrixWorld()
+    r.render(scene, cam, false)
+  } else if (game.page === 'wardrobe') {
+    elapsed += dt
+    portrait.armor = game.player.armor
+    const groups = [hub, park, school, arena, game.builder.root],
+      before = groups.map((g) => g.visible)
+    groups.forEach((g) => (g.visible = false))
+    portrait(elapsed)
+    r.render(scene, cam, false)
+    groups.forEach((g, i) => (g.visible = before[i]))
+  } else if (!game.paused) {
+    const userLabel =
+      profiles.current.name === 'Guest'
+        ? 'Guest · Sign in'
+        : profiles.current.name
+    if (userLabel !== lastUser) {
+      lastUser = userLabel
+      $('user').textContent = userLabel
+    }
+    elapsed += dt
+    for (let left = dt; left > 0 && !game.paused; left -= 1 / 120)
+      game.step(Math.min(left, 1 / 120))
+    renderView(game.player, dt, elapsed, game.first, game.blocks)
+    controls()
+    game.hud(dt)
+    r.render(
+      scene,
+      cam,
+      game.player.speed > 0.05 ||
+        game.player.action ||
+        !game.player.floor ||
+        document.pointerLockElement === canvas,
+    )
+  }
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)

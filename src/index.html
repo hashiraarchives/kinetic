@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    name="description"
+    content="Kinetic is a PC-first 3D parkour sandbox with five modes, procedural soundtrack, custom course editor, and vertical wave combat."
+  />
+  <meta property="og:title" content="Kinetic · 3D Parkour Sandbox" />
+  <meta
+    property="og:description"
+    content="Run parkour courses, build and share custom arenas, or fight waves in the vertical ruins directly in your browser."
+  />
+  <meta property="og:type" content="website" />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23131927'/%3E%3Cg transform='skewX(-22)' fill='%23ff6f30'%3E%3Crect x='22' y='14' width='8' height='36' rx='2'/%3E%3Crect x='34' y='14' width='8' height='36' rx='2'/%3E%3Crect x='46' y='14' width='8' height='36' rx='2'/%3E%3C/g%3E%3C/svg%3E"
+  />
+  <title>Kinetic · Parkour Sandbox</title>
+  <link rel="stylesheet" href="style.css" />
+  <canvas aria-label="Parkour world"></canvas>
+  <header>
+    <div class="glass brand">
+      <i></i>KINETIC<button id="modes">
+        <span id="mode">Hub</span><kbd>M</kbd>
+      </button>
+    </div>
+    <div id="clock" class="glass" hidden></div>
+    <div class="topright">
+      <button
+        class="glass"
+        id="profile"
+        title="Player profile · U opens wardrobe"
+      >
+        <span id="user">Guest</span> <kbd>U</kbd></button
+      ><button class="glass" id="hud">HUD <kbd>B</kbd></button
+      ><button class="glass" id="pause" aria-label="Pause">
+        <svg viewBox="0 0 24 24">
+          <path stroke="currentColor" stroke-width="4" d="M8 4v16M16 4v16" />
+        </svg>
+      </button>
+    </div>
+  </header>
+  <div id="damage"></div>
+  <div id="enemyBars"></div>
+  <div id="nameTag" hidden></div>
+  <div class="glass" id="hunt" hidden></div>
+  <div id="combat" class="glass" hidden>
+    <span id="vitals"></span><progress id="armor" max="66"></progress
+    ><progress id="health" max="100"></progress>
+    <progress id="flow" max="100" aria-label="Flow"></progress
+    ><span id="gear"></span><span id="ability"></span>
+  </div>
+  <progress id="charge" max="1" hidden></progress>
+  <button id="hubInfo" class="glass" hidden>
+    <i></i><span><b id="eggStats"></b><small id="themeName"></small></span>
+  </button>
+  <div id="race" class="glass" hidden></div>
+  <div id="objective"></div>
+  <section id="coach" class="glass" hidden>
+    <small id="lesson"></small>
+    <h2 id="name"></h2>
+    <p id="tip"></p>
+    <button id="lessons">Choose lesson</button>
+  </section>
+  <div id="marker" hidden></div>
+  <div id="notice"></div>
+  <div id="cross"></div>
+  <div id="balance" hidden><i id="needle"></i></div>
+  <div id="cue" class="glass" hidden></div>
+  <footer>
+    <div class="glass speed">
+      <div><b id="speed">0.0</b> m/s <strong id="state">Grounded</strong></div>
+      <div class="dash">
+        DASH <span><i id="dashFill"></i></span>
+      </div>
+      <div class="track"><i id="meter"></i></div>
+    </div>
+    <div id="controls" class="glass"></div>
+  </footer>
+  <div id="center">
+    <div id="hint" class="glass">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+      >
+        <rect x="5" y="1" width="14" height="22" rx="7" />
+        <path d="M12 6v4" />
+      </svg>
+      Click to capture mouse
+    </div>
+    <div class="glass" hidden id="inventory"></div>
+    <div id="item" hidden></div>
+    <div id="hotbar" class="glass" hidden></div>
+  </div>
+  <div id="overlay" hidden><article></article></div>
+  <input hidden type="file" id="file" accept=".json,application/json" />
+  <script type="module" src="game.js"></script>
+</html>

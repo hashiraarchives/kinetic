@@ -1,0 +1,209 @@
+import { readForge } from './rpgLoot.js'
+import { newHunt, readHunt } from './hubEvents.js'
+import { parseCourse } from './course.js'
+export const defaults = {
+  hair: '#2d2132',
+  top: '#ff6125',
+  pants: '#242637',
+  shoes: '#f7f3e7',
+  skin: '#ab6341',
+  accent: '#61ffdc',
+  style: 'Hoodie',
+  head: 'Curls',
+  tag: true,
+}
+const make = (name) => ({
+  name,
+  outfit: { ...defaults },
+  hunt: newHunt(),
+  forge: readForge(),
+  stats: {
+    roof: 0,
+    medals: 0,
+    best: 0,
+    score: 0,
+    wave: 0,
+    seconds: 0,
+    kills: 0,
+  },
+  courses: [],
+})
+function username(s) {
+  const name = s.trim()
+  if (!/^[a-zA-Z0-9_-]{2,20}$/.test(name) || name.toLowerCase() === 'guest')
+    throw Error(
+      'Use 2–20 letters, digits, underscores or hyphens. Guest is reserved.',
+    )
+  return name
+}
+async function verify(pin, salt) {
+  if (pin.length < 4 || pin.length > 128)
+    throw Error('Choose a local PIN or password of 4–128 characters.')
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(pin),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  )
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      hash: 'SHA-256',
+      iterations: 600000,
+      salt: new Uint8Array(salt),
+    },
+    key,
+    256,
+  )
+  return Array.from(new Uint8Array(bits)).join('.')
+}
+function checked(data, name) {
+  const profile = make(name)
+  profile.hunt = readHunt(data.hunt)
+  profile.forge = readForge(data.forge)
+  for (const [key, val] of Object.entries(data.outfit || {})) {
+    if (
+      /^#[a-f\d]{6}$/i.test(val) &&
+      typeof val === 'string' &&
+      ['hair', 'top', 'pants', 'shoes', 'skin', 'accent'].includes(key)
+    )
+      profile.outfit[key] = val
+    if (
+      (key === 'head' && ['Curls', 'Cap', 'Beanie'].includes(val)) ||
+      (key === 'style' && ['Hoodie', 'Jacket', 'Cloak'].includes(val)) ||
+      (key === 'tag' && typeof val === 'boolean')
+    )
+      profile.outfit[key] = val
+  }
+  for (const k of Object.keys(profile.stats))
+    if (Number.isFinite(data.stats?.[k]) && data.stats[k] >= 0)
+      profile.stats[k] = data.stats[k]
+  if (!Array.isArray(data.courses) || data.courses.length > 20)
+    throw Error('Invalid course collection')
+  profile.courses = data.courses.map((c) => {
+    if (
+      typeof c.title !== 'string' ||
+      typeof c.json !== 'string' ||
+      c.json.length > 100000
+    )
+      throw Error('Invalid course')
+    parseCourse(c.json)
+    return {
+      title: c.title.slice(0, 36),
+      json: c.json,
+      best: Number.isFinite(c.best) && c.best > 0 ? c.best : 0,
+    }
+  })
+  return profile
+}
+export class ProfileService {
+  current = make('Guest')
+  key(name) {
+    return 'kinetic.profile.1.' + name.toLowerCase()
+  }
+  read(name) {
+    return JSON.parse(localStorage.getItem(this.key(name)) || 'null')
+  }
+  guest() {
+    this.auth = null
+    this.current = make('Guest')
+    try {
+      const prev = this.read('Guest')
+      if (prev) this.current = checked(prev.profile, 'Guest')
+      else {
+        const old = localStorage.getItem('kinetic.course.v1')
+        if (old) {
+          parseCourse(old)
+          this.current.courses.push({ title: 'My course', json: old })
+        }
+        this.current.stats.medals = +localStorage.kineticDrills || 0
+        this.current.stats.best = +localStorage.kineticBest || 0
+      }
+    } catch {}
+    return this.current
+  }
+  async login(raw, pin, backup = null) {
+    const name = username(raw),
+      record = this.read(name)
+    if (record && backup)
+      throw Error(
+        'Import into a new username to preserve the existing profile.',
+      )
+    const salt =
+      record?.auth?.salt ||
+      Array.from(crypto.getRandomValues(new Uint8Array(16)))
+    const hash = await verify(pin, salt)
+    if (record && record.auth.hash !== hash)
+      throw Error('Incorrect PIN for this local profile.')
+    if (backup && backup.version !== 1)
+      throw Error('Unsupported profile version.')
+    const profile = record
+      ? checked(record.profile, record.profile.name)
+      : backup
+        ? checked(backup.profile, name)
+        : make(name)
+    const auth = { salt, hash }
+    localStorage.setItem(this.key(name), JSON.stringify({ auth, profile }))
+    this.current = profile
+    this.auth = auth
+    return profile
+  }
+  save() {
+    localStorage.setItem(
+      this.key(this.current.name),
+      JSON.stringify({ auth: this.auth, profile: this.current }),
+    )
+  }
+  update(stats) {
+    Object.assign(this.current.stats, stats)
+    try {
+      this.save()
+    } catch {
+      this.unsaved = true
+    }
+  }
+  addEssence(amount) {
+    const h = this.current.hunt
+    if (
+      !Number.isSafeInteger(amount) ||
+      !Number.isSafeInteger(h.essence + amount) ||
+      h.essence + amount < 0
+    )
+      return false
+    h.essence += amount
+    this.update({})
+    return true
+  }
+  course(title, json) {
+    parseCourse(json)
+    const prev = this.current.courses,
+      keep = prev.filter((c) => c.title !== title)
+    if (keep.length >= 20)
+      throw Error('20 courses saved. Choose an existing name to replace.')
+    this.current.courses = [
+      { title, json, best: prev.find((c) => c.json === json)?.best || 0 },
+      ...keep,
+    ]
+    try {
+      this.save()
+    } catch (e) {
+      this.current.courses = prev
+      throw e
+    }
+  }
+  best(time, json) {
+    let c = json
+      ? this.current.courses.find((c) => c.json === json)
+      : this.current.stats
+    if (!c) return time
+    c.best = Math.min(time, c.best || Infinity)
+    this.update({})
+    return c.best
+  }
+  export() {
+    return JSON.stringify({ version: 1, profile: this.current })
+  }
+}
+export const profiles = new ProfileService()
+profiles.guest()

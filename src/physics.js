@@ -1,0 +1,573 @@
+const { abs, sin, cos, min, max, hypot, PI } = Math
+const clamp = (v, a, b) => max(a, min(v, b))
+export const inside = (b, x, z, r = 0) =>
+  abs(x - b.x) < b.w / 2 + r && abs(z - b.z) < b.d / 2 + r
+const bottom = (b) => b.y - (b.h ?? 12)
+const smooth = (t) => {
+  t = clamp(t, 0, 1)
+  return t * t * (3 - 2 * t)
+}
+// Outward normal of the closest rectangular face, with signed separation.
+function faceAt(p, b) {
+  const dx = p.x - b.x,
+    dz = p.z - b.z,
+    ax = abs(dx) - b.w / 2,
+    az = abs(dz) - b.d / 2
+  let nx = ax > az ? Math.sign(dx) : 0,
+    nz = ax > az ? 0 : Math.sign(dz)
+  return { nx, nz, gap: max(ax, az), toward: nx * sin(p.yaw) + nz * cos(p.yaw) }
+}
+export class Player {
+  keys = {}
+  weight = 0
+  constructor(events) {
+    this.event = events
+    this.spawn({ x: 0, y: 0, z: 0 })
+  }
+  spawn({ x, y, z, yaw = 0 }) {
+    Object.assign(this, {
+      x,
+      y,
+      z,
+      yaw,
+      pitch: 0.15,
+      face: yaw,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      action: '',
+      floor: null,
+      age: 0,
+      rot: 0,
+      lean: 0,
+      dir: 1,
+      impact: 0,
+      jump: 0,
+      grace: 0,
+      cool: 0,
+      flight: false,
+      wall: null,
+      edge: null,
+      airTime: 0,
+      brace: 0,
+      wasC: false,
+      carry: 0,
+      landing: 0,
+      doubleReady: true,
+      dashCooldown: 0,
+      dashTime: 0,
+      turnDelta: 0,
+      pose: null,
+      stride: 0,
+      frontTime: 0,
+    })
+  }
+  get speed() {
+    return hypot(this.vx, this.vz)
+  }
+  get sprint() {
+    return this.keys.ShiftLeft || this.keys.ShiftRight
+  }
+  look(dx, dy) {
+    this.turnDelta -= dx * 0.0025
+    this.yaw -= dx * 0.0025
+    this.pitch = clamp(this.pitch + dy * 0.0025, -1.42, 1.48)
+  }
+  dash(side, forward) {
+    if (
+      this.dashCooldown > 1e-6 ||
+      !hypot(side, forward) ||
+      [
+        'Vault',
+        'Climb',
+        'Pull-up',
+        'Hanging',
+        'Handstand',
+        'Roll',
+        'Cartwheel',
+      ].includes(this.action)
+    )
+      return false
+    const len = hypot(side, forward),
+      x = (side * cos(this.yaw) - forward * sin(this.yaw)) / len,
+      z = (-forward * cos(this.yaw) - side * sin(this.yaw)) / len
+    this.exitSpeed = max(this.speed, 2.8)
+    const along = this.vx * x + this.vz * z
+    this.vx =
+      x * (this.set === 'Windrunner' ? 15.8 : 12.8) +
+      (this.vx - x * along) * 0.48
+    this.vz =
+      z * (this.set === 'Windrunner' ? 15.8 : 12.8) +
+      (this.vz - z * along) * 0.48
+    if (this.action === 'Wall run') this.action = ''
+    this.dashTime = 0.128
+    this.dashCooldown = 1.2
+    this.event('dash')
+    return true
+  }
+  toggleFlight() {
+    this.frontTime = 0
+    this.flight = !this.flight
+    this.vy = this.jump = 0
+    this.floor = null
+    this.action = ''
+    this.event(
+      'toast',
+      this.flight ? 'Flight · Space up / C down' : 'Flight off',
+    )
+  }
+  trick(k) {
+    if (this.flight) return
+    if (k === 'KeyC' && this.action === 'Handstand') {
+      this.action = ''
+      this.impact = 0.7
+      return
+    }
+    if (!this.floor || this.action) return
+    this.action = k === 'KeyC' ? 'Handstand' : 'Cartwheel'
+    this.age = this.lean = this.vx = this.vz = 0
+    this.dir = k === 'KeyA' ? -1 : 1
+    this.face = this.yaw
+  }
+  grab(b, { nx, nz, gap }, action) {
+    if (action === 'Hanging' || action === 'Climb') this.doubleReady = true
+    this.frontTime = 0
+    this.edge = b
+    this.nx = nx
+    this.nz = nz
+    this.face = Math.atan2(nx, nz)
+    this.grip = { x: this.x - nx * gap, z: this.z - nz * gap }
+    this.action = action
+    this.approach = { x: this.vx, z: this.vz, speed: this.speed }
+    this.age = this.vy = this.jump = this.grace = 0
+    if (action !== 'Vault') this.vx = this.vz = 0
+    this.floor = null
+    if (action === 'Hanging') {
+      this.x = this.grip.x + nx * 0.4
+      this.z = this.grip.z + nz * 0.4
+      this.y = b.y - 1.97
+      this.event('hang', b)
+    }
+    this.beginPath()
+  }
+  beginPath() {
+    this.age = 0
+    this.origin = { x: this.x, y: this.y, z: this.z }
+    this.duration =
+      this.action === 'Vault'
+        ? clamp(
+            (hypot(this.x - this.grip.x, this.z - this.grip.z) + 1.04) /
+              max(4, this.approach.speed),
+            0.29,
+            0.54,
+          )
+        : this.action === 'Climb'
+          ? 0.64
+          : 0.89
+  }
+  traverse(dt, side) {
+    const b = this.edge,
+      { nx, nz, grip: g } = this
+    if (this.action === 'Hanging') {
+      if (this.keys.KeyC) {
+        this.action = ''
+        this.cool = 0.55
+        this.vy = -1
+        return
+      }
+      if (this.jump > 0) {
+        this.jump = 0
+        this.action = 'Pull-up'
+        this.beginPath()
+        return
+      }
+      const slide = side * dt * 1.75 * Math.sign(cos(this.yaw - this.face) || 1)
+      if (nz)
+        this.x = g.x = clamp(
+          this.x + nz * slide,
+          b.x - b.w / 2 + 0.14,
+          b.x + b.w / 2 - 0.14,
+        )
+      if (nx)
+        this.z = g.z = clamp(
+          this.z - nx * slide,
+          b.z - b.d / 2 + 0.14,
+          b.z + b.d / 2 - 0.14,
+        )
+      return
+    }
+    const t = min(1, this.age / this.duration),
+      v = this.action === 'Vault',
+      o = this.origin
+    const reach = v ? 1.04 : min(0.72, (nx ? b.w : b.d) / 2),
+      u = v ? t - 0.022 * sin(2 * PI * t) : smooth((t - 0.38) / 0.62)
+    this.x = o.x + (g.x - reach * nx - o.x) * u
+    this.z = o.z + (g.z - reach * nz - o.z) * u
+    this.y = v
+      ? o.y + (b.y - o.y + 0.18) * sin(t * PI)
+      : o.y + (b.y - o.y) * smooth(t * 1.23) + 0.12 * sin(PI * t)
+    if (t === 1) {
+      let skill = this.action
+      this.action = ''
+      this.impact = 0.65
+      this.cool = 0.23
+      const exit = v
+        ? max(4, this.approach.speed * 0.99)
+        : skill === 'Climb'
+          ? min(4, this.approach.speed * 0.64)
+          : 0
+      this.vx =
+        v && this.approach.speed > 4 ? this.approach.x * 0.99 : -nx * exit
+      this.vz =
+        v && this.approach.speed > 4 ? this.approach.z * 0.99 : -nz * exit
+      this.carry = 0.19
+      this.event(skill, b)
+    }
+  }
+  interact(blocks) {
+    const k = this.keys
+    for (const b of blocks) {
+      if ([7, 8, 9].includes(b.kind) || !inside(b, this.x, this.z, 1.4))
+        continue
+      const f = faceAt(this, b),
+        rise = b.y - this.y
+      if (
+        b === this.floor &&
+        f.gap > -0.42 &&
+        f.toward < -0.7 &&
+        k.KeyE &&
+        this.jump <= 0 &&
+        !b.rail &&
+        b.kind !== 3
+      ) {
+        this.grab(b, f, 'Hanging')
+        return true
+      }
+      if (f.gap < 0 || f.gap > 1.32 || this.y + 1.6 < bottom(b)) continue
+      if (
+        b.kind === 6 &&
+        !this.floor &&
+        f.gap < 0.57 &&
+        rise > 0.1 &&
+        this.wall !== b &&
+        this.airTime > 0.1
+      ) {
+        if (k.KeyE && this.sprint && abs(f.toward) < 0.7 && this.speed > 3) {
+          this.wall = b
+          this.doubleReady = true
+          this.frontTime = 0
+          this.action = 'Wall run'
+          this.event('Wall run')
+          this.age = 0
+          this.vy = 1.3
+          this.nx = f.nx
+          this.nz = f.nz
+          return false
+        }
+      }
+      if (!k.KeyE || f.toward < 0.62) continue
+      if (b.kind === 3) {
+        if (
+          this.sprint &&
+          this.floor &&
+          this.keys.KeyW &&
+          rise > 0.35 &&
+          rise < 1.2 &&
+          (f.nx ? b.w : b.d) < 0.5
+        ) {
+          this.grab(b, f, 'Vault')
+          return true
+        }
+        continue
+      }
+      if (f.gap > 0.7 || rise <= 0.08 || rise > 2.08) continue
+      if ((b.kind === 4 || (rise <= 1.55 && this.floor)) && rise < 1.7) {
+        this.grab(b, f, 'Climb')
+        return true
+      }
+      if (!this.floor && this.vy < 4.8) {
+        this.grab(b, f, 'Hanging')
+        return true
+      }
+    }
+    return false
+  }
+  step(dt, blocks) {
+    const k = this.keys,
+      side = +!!k.KeyD - !!k.KeyA,
+      fw = +!!k.KeyW - !!k.KeyS
+    this.look(
+      (+!!k.ArrowRight - !!k.ArrowLeft) * dt * 760,
+      (+!!k.ArrowDown - !!k.ArrowUp) * dt * 680,
+    )
+    const yawChange = this.turnDelta
+    this.turnDelta = 0
+    this.dashCooldown = max(0, this.dashCooldown - dt)
+    if (
+      this.dashTime > 0 &&
+      this.dashTime <= dt &&
+      this.speed > this.exitSpeed
+    ) {
+      const factor = this.exitSpeed / this.speed
+      this.vx *= factor
+      this.vz *= factor
+    }
+    this.dashTime = max(0, this.dashTime - dt)
+    this.frontTime = max(0, this.frontTime - dt)
+    this.age += dt
+    this.brace = k.KeyC && !this.wasC ? 0.26 : max(0, this.brace - dt)
+    this.wasC = !!k.KeyC
+    this.carry = max(0, this.carry - dt)
+    this.impact = max(0, this.impact - dt * 4)
+    this.cool -= dt
+    this.jump -= dt
+    if (this.floor && !blocks.includes(this.floor)) this.floor = null
+    if (['Hanging', 'Vault', 'Pull-up', 'Climb'].includes(this.action)) {
+      this.traverse(dt, side)
+      return
+    }
+    if (this.action === 'Handstand') {
+      if (this.age > 0.55)
+        this.lean +=
+          dt * (this.lean * 1.55 + 0.24 * cos(this.age * 3.1) + side * 0.76)
+      if (abs(this.lean) > 0.49 || !this.floor) {
+        this.action = ''
+        this.impact = 0.8
+        this.event('toast', 'Balance lost')
+      } else if (this.age >= 2 && this.age - dt < 2) this.event('balance')
+      return
+    }
+    if (this.floor) {
+      this.doubleReady = true
+      this.grace = 0.1
+      this.airTime = 0
+      this.wall = null
+    } else {
+      this.grace = max(0, this.grace - dt)
+      this.airTime += dt
+    }
+    if (!this.flight && !this.action && this.cool <= 0 && this.interact(blocks))
+      return
+    if (this.jump > 0 && !this.flight) {
+      if (this.grace > 1e-8 && !this.action) {
+        this.vy = (k.rmb ? 8.355 : 7.4) * (1 - this.weight * 0.021)
+        this.jump = this.grace = 0
+        this.floor = null
+        if (k.rmb) {
+          this.action = 'Backflip'
+          this.age = this.rot = 0
+        }
+      } else if (!this.action || this.action === 'Wall run') {
+        const wall = blocks.find(
+          (b) =>
+            b.kind !== 3 &&
+            b.y > this.y + 0.2 &&
+            bottom(b) < this.y + 1.5 &&
+            inside(b, this.x, this.z, 0.53) &&
+            faceAt(this, b).gap >= 0 &&
+            (b !== this.wall || this.action === 'Wall run'),
+        )
+        if (wall) {
+          const { nx, nz } = faceAt(this, wall)
+          this.vx = nx * 5 + this.vx * abs(nz)
+          this.vz = nz * 5 + this.vz * abs(nx)
+          this.vy = 7.4
+          this.wall = wall
+          this.jump = 0
+          this.action = ''
+          this.cool = 0.29
+          this.event('toast', 'Wall kick')
+        } else if (this.doubleReady && this.airTime > 0 && this.jump > 0) {
+          this.doubleReady = false
+          this.jump = 0
+          this.frontTime = 0.54
+          this.vy =
+            (this.set === 'Windrunner' ? 8.2 : 7.15) * (1 - this.weight * 0.021)
+          this.vx -= sin(this.yaw) * 1.15
+          this.vz -= cos(this.yaw) * 1.15
+          this.event('double')
+        }
+      }
+    }
+    const rate = this.flight
+      ? this.sprint
+        ? 14
+        : 7
+      : k.KeyC && this.floor
+        ? 2
+        : this.sprint
+          ? 8.35
+          : 4.65
+    let scale =
+        (rate * (this.surge > 0 ? 1.38 : 1) * (1 - this.weight * 0.036)) /
+        max(1, hypot(fw, side)),
+      dx = (side * cos(this.yaw) - fw * sin(this.yaw)) * scale,
+      dz = (-fw * cos(this.yaw) - side * sin(this.yaw)) * scale
+    if (this.action === 'Cartwheel' || this.action === 'Roll') {
+      const cart = this.action === 'Cartwheel'
+      if (cart) {
+        this.vx = this.dir * cos(this.face) * 2.75
+        this.vz = -this.dir * sin(this.face) * 2.75
+      } else {
+        const drag = Math.exp(-dt * 0.26)
+        this.vx *= drag
+        this.vz *= drag
+      }
+      if (this.age >= (cart ? 1.06 : 0.6)) {
+        this.action = ''
+        this.impact = 0.6
+      }
+    } else {
+      if (this.dashTime <= 0) {
+        if (!this.floor && !this.flight && side && this.speed > 1.5) {
+          const turn = clamp(yawChange, -0.32, 0.32)
+          const steer = side * turn < 0
+          const change =
+            turn * (steer ? 0.89 : 0.32) - side * dt * (fw ? 0.64 : 1.55)
+          const old = this.speed,
+            next = min(max(10.4, old), old + (steer ? abs(turn) * 0.84 : 0))
+          const vx = this.vx,
+            vz = this.vz
+          this.vx = ((vx * cos(change) + vz * sin(change)) * next) / old
+          this.vz = ((vz * cos(change) - vx * sin(change)) * next) / old
+        } else if (this.floor || this.flight || fw || side) {
+          const ground = this.floor || this.flight,
+            stop = !fw && !side
+          const turning = this.vx * dx + this.vz * dz <= 0
+          const delta = hypot(dx - this.vx, dz - this.vz)
+          let a = ground
+            ? stop
+              ? 82
+              : turning
+                ? 69
+                : this.sprint
+                  ? 37
+                  : 47
+            : 7.5
+          if (this.carry > 0 && !stop) a *= 0.32
+          if (!ground && this.speed > rate && !turning) a *= 0.08
+          const u = min(
+            1 - Math.exp(-dt * (ground ? (stop ? 44 : 26) : 15)),
+            (a * dt) / max(0.001, delta),
+          )
+          this.vx += (dx - this.vx) * u
+          this.vz += (dz - this.vz) * u
+          if (stop && this.speed < 0.07) this.vx = this.vz = 0
+        }
+      }
+      if (!this.action) {
+        let turn = this.yaw - this.face
+        this.face += Math.atan2(sin(turn), cos(turn)) * min(1, dt * 18)
+      }
+    }
+    if (this.action === 'Backflip')
+      this.rot = min(PI * 2, this.rot + dt * (k.KeyC ? 10.7 : 7.58))
+    if (this.action === 'Wall run') {
+      if (
+        this.age > 1.15 * (this.set === 'Windrunner' ? 1.25 : 1) ||
+        !k.KeyE ||
+        !inside(this.wall, this.x, this.z, 0.65)
+      )
+        this.action = ''
+      else {
+        this.vy -= dt * 2.2
+        if (this.nx) this.vx = 0
+        else this.vz = 0
+      }
+    }
+    if (this.flight) this.vy = (+!!k.Space - !!k.KeyC) * rate
+    else if (this.action !== 'Wall run') {
+      const gravity = abs(this.vy) < 0.85 ? 13.8 : this.vy > 0 ? 20 : 24.5
+      this.vy = max(-35, this.vy - gravity * dt)
+    }
+    this.integrate(dt, blocks)
+    if (this.floor && !this.flight && this.speed > 0.6) {
+      this.stride += this.speed * dt
+      if (this.stride > 1.42 + this.speed * 0.057) {
+        this.stride = 0
+        this.event('step', this.floor)
+      }
+    }
+  }
+  integrate(dt, blocks) {
+    const last = this.floor,
+      prev = this.y,
+      head = this.keys.KeyC && last ? 1.35 : 1.86
+    let x = this.x + this.vx * dt,
+      z = this.z + this.vz * dt,
+      y = prev + this.vy * dt
+    this.floor = null
+    for (const b of blocks) {
+      if (
+        prev >= b.y - 0.001 ||
+        prev + head <= bottom(b) + 0.001 ||
+        b.h <= 0.16
+      )
+        continue
+      if (inside(b, x, this.z, 0.19) && !inside(b, this.x, this.z, 0.19)) {
+        x = this.x
+        this.vx = 0
+      }
+      if (inside(b, x, z, 0.19) && !inside(b, x, this.z, 0.19)) {
+        z = this.z
+        this.vz = 0
+      }
+    }
+    this.x = x
+    this.z = z
+    for (const b of blocks) {
+      if (!inside(b, x, z)) continue
+      if (prev + head <= bottom(b) && y + head > bottom(b)) {
+        y = bottom(b) - head
+        this.vy = 0
+      }
+      if (
+        (prev >= b.y - 0.001 && y <= b.y && this.vy <= 0) ||
+        (b.h <= 0.16 && prev >= bottom(b) - 0.001 && y < b.y && this.vy <= 0)
+      ) {
+        y = b.y
+        this.floor = b
+      }
+    }
+    this.y = y
+    if (this.floor) {
+      this.doubleReady = true
+      this.frontTime = 0
+      const b = this.floor
+      if (!last && !this.flight) {
+        this.impact = min(1, -this.vy / 8)
+        if (-this.vy > 3) {
+          this.event('impact', b)
+          this.landing++
+          this.impactSpeed = -this.vy
+        }
+        if (this.action === 'Backflip') {
+          this.action = ''
+          if (this.rot < 5.55) return this.event('fail', 'Under-rotated')
+          this.event('flip')
+        }
+        if (this.action === 'Wall run') this.action = ''
+        if (
+          (this.vy < -13.8 || (this.vy < -10.65 && this.brace > 0)) &&
+          b.kind !== 7
+        ) {
+          if (!this.keys.KeyC && !this.brace)
+            return this.event('fail', 'Heavy landing · Hold C to roll')
+          // A late brace redirects part of the vertical kinetic energy.
+          const v = this.speed,
+            out = min(14, hypot(v, -this.vy * (this.brace > 0 ? 0.5 : 0.28)))
+          this.vx = out * (v > 0.5 ? this.vx / v : -sin(this.yaw))
+          this.vz = out * (v > 0.5 ? this.vz / v : -cos(this.yaw))
+          this.face = Math.atan2(-this.vx, -this.vz)
+          this.carry = 0.86
+          this.action = 'Roll'
+          this.event('roll')
+          this.age = 0
+        }
+      }
+      this.vy = 0
+      if (!this.flight && last !== b) this.event('land', b)
+    } else if (this.action === 'Cartwheel') this.action = ''
+    if (this.y < -5) this.event('fail', 'Missed landing')
+  }
+}

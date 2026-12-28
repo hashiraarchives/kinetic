@@ -1,0 +1,1178 @@
+import { playCombatSfx as sound } from './audioService.js'
+import {
+  rarities,
+  colors,
+  gear,
+  display,
+  variant,
+  attack,
+  advanceAttack,
+  radius,
+  parts,
+  fullSet,
+  power,
+} from './rpgLoot.js'
+import {
+  T,
+  group,
+  mesh,
+  box,
+  white,
+  batchGroup,
+  cam,
+  $,
+} from './world.js'
+import { inside } from './physics.js'
+import { profiles } from './profileService.js'
+const { hypot, sin, cos, abs, min, max, PI } = Math,
+  V = T.Vector3
+export const arena = group()
+arena.visible = false
+export const terrain = []
+const glow = new T.MeshBasicMaterial({ color: 0x66f7ee }),
+  ember = new T.MeshBasicMaterial({ color: 0xff6150 })
+function plinth(x, y, z, w, d, kind = 2) {
+  const h = y + 1
+  terrain.push({ x, y, z, w, d, kind, h })
+  box(x, y - h / 2, z, w, h, d, 0x63627a, arena)
+  box(x, y - 0.098, z, w + 0.015, 0.21, d + 0.015, 0xd3d2dd, arena)
+  for (let s of [-1, 1]) {
+    box(x, y - 0.25, z + (s * d) / 2, w, 0.066, 0.025, glow, arena)
+    box(x + (s * w) / 2, y - 0.25, z, 0.025, 0.066, d, glow, arena)
+  }
+}
+plinth(0, 0, -6, 36, 36)
+for (let s of [-1, 1]) {
+  plinth(6 * s, 1.3, -2, 3, 4, 4)
+  plinth(9 * s, 2.9, -5, 4, 5)
+  plinth(12 * s, 4.7, -9.5, 4, 4)
+  plinth(12 * s, 6.45, -15, 5, 5)
+  plinth(6 * s, 4.9, -17, 4, 4)
+  plinth(4 * s, 3.6, -10, 0.4, 6, 6)
+  for (let i = 0; i < 5; i++)
+    box(s * 4, 2, -12 + i, 0.44, 0.2, 0.32, glow, arena)
+  for (let j = 0; j < 5; j++) {
+    const h = 6 + 4 * sin(j * 2) + j
+    box(19 * s, h / 2, -23 + j * 8, 1.9, h, 2, 0x44425a, arena)
+    box(19 * s, h, -23 + j * 8, 2, 0.12, 2, glow, arena)
+  }
+}
+plinth(0, 3.2, -19, 5, 5)
+plinth(0, 1.5, -15.5, 4, 2, 4)
+for (let j = 0; j < 3; j++)
+  mesh(
+    new T.TorusGeometry(3.6 + j * 0.55, 0.055, 6, 48),
+    j === 1 ? glow : 0x383445,
+    0,
+    7,
+    -24,
+    arena,
+  )
+for (let i = -5; i <= 5; i++) {
+  box(i * 3, 0.019, -6, 0.019, 0.01, 36, 0x918b9f, arena)
+  box(0, 0.019, i * 3 - 6, 36, 0.01, 0.019, 0x918b9f, arena)
+}
+batchGroup(arena)
+const dynamic = group(0, 0, 0, arena),
+  unit = new T.OctahedronGeometry(1),
+  orb = new T.SphereGeometry(0.16, 8, 6),
+  ring = new T.TorusGeometry(1, 0.035, 6, 48)
+function halo(x, y, z, mat) {
+  const o = mesh(ring, mat, x, y, z, dynamic, false)
+  o.rotation.x = -PI / 2
+  return o
+}
+const solid = (x, y, z) =>
+  terrain.find((b) => inside(b, x, z) && y < b.y && y >= -1)
+function support(x, z) {
+  return terrain.reduce((h, b) => (inside(b, x, z) ? max(h, b.y) : h), -6)
+}
+function walkableSupport(x, z) {
+  return terrain.reduce(
+    (h, b) => (b.kind !== 6 && inside(b, x, z) ? max(h, b.y) : h),
+    -6,
+  )
+}
+const position = (p) => new V(p.x, p.y + 1.25, p.z)
+const names = ['', 'Hands', 'Bow', 'Spear', 'Blade', 'Tonic']
+const bowArc = new T.TorusGeometry(0.29, 0.035, 5, 16, PI)
+const flashMat = new T.MeshBasicMaterial({ color: 0xffffff })
+const beamMats = colors.map(
+  (color) =>
+    new T.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.27,
+      depthWrite: false,
+    }),
+)
+const lootMats = new Map()
+function luminous(color) {
+  if (!lootMats.has(color))
+    lootMats.set(color, new T.MeshBasicMaterial({ color }))
+  return lootMats.get(color)
+}
+function makeEnemy(type, x, z, wave) {
+  const brute = type === 'Golem',
+    archer = type === 'Sentinel',
+    y = support(x, z),
+    root = group(x, y, z, dynamic)
+  const tier = variant(type, wave),
+    core = tier.advanced
+      ? 0x251737
+      : brute
+        ? 0x4e3d50
+        : archer
+          ? 0x52387f
+          : 0x243048
+  const light = luminous(tier.color),
+    scale = (brute ? 1.65 : archer ? 1.1 : 0.89) * (tier.advanced ? 1.16 : 1)
+  const body = group(0, 0, 0, root)
+  root.scale.setScalar(scale)
+  box(0, 1, 0, 0.72, 0.8, 0.5, core, body)
+  box(0, 1.56, 0, 0.58, 0.42, 0.5, core, body)
+  const eyes = box(0, 1.56, 0.261, 0.44, 0.092, 0.035, light, body)
+  box(0, 1, 0.258, 0.215, 0.215, 0.032, light, body).rotation.z = 0.785
+  let arms = []
+  for (let s of [-1, 1]) {
+    const limb = group(0.49 * s, 1.34, 0, body)
+    box(0, -0.32, 0, brute ? 0.44 : 0.22, 0.72, 0.35, core, limb)
+    box(0, -0.62, 0, brute ? 0.48 : 0.26, 0.13, 0.39, light, limb)
+    arms.push(limb)
+    if (!archer) box(s * 0.19, 0.31, 0, 0.26, 0.62, 0.36, core, body)
+    else
+      box(0.59 * s, 1.56, 0, 0.1, 0.98, 0.11, light, body).rotation.z =
+        -s * 0.45
+  }
+  const charge = mesh(orb, light, 0, 1.65, 0.57, body, false)
+  charge.visible = false
+  if (tier.advanced) {
+    const aura = mesh(ring, light, 0, 1.2, 0, body, false)
+    aura.rotation.x = PI / 2
+    aura.scale.setScalar(0.83)
+    for (const arm of arms)
+      box(0, -0.65, 0.27, 0.14, 0.16, brute ? 0.7 : 1.05, light, arm)
+  }
+  const surfaces = []
+  body.traverse((obj) => {
+    if (obj.isMesh) surfaces.push([obj, obj.material])
+  })
+  const hp = (brute ? 185 : archer ? 68 : 55) * (1 + 0.16 * (wave - 1))
+  const label = document.createElement('div')
+  label.className = 'foe'
+  $('enemyBars').append(label)
+  const tell = halo(x, y + 0.04, z, ember)
+  tell.visible = false
+  return {
+    type,
+    root,
+    arms,
+    scale,
+    hp: Math.ceil(hp),
+    max: Math.ceil(hp),
+    tell,
+    label,
+    cool: 1.65,
+    tier,
+    body,
+    eyes,
+    charge,
+    surfaces,
+    hop: 0,
+    stun: 0,
+    attack: null,
+    knock: new V(),
+    flash: 0,
+  }
+}
+function advance(o, dt) {
+  o.position.addScaledVector(o.velocity, dt)
+  o.position.y -= 0.5 * o.gravity * dt * dt
+  o.velocity.y -= o.gravity * dt
+}
+export class CombatSystem {
+  constructor(game) {
+    this.game = game
+    this.p = game.player
+    this.enemies = []
+    this.loot = []
+    this.shots = []
+    this.waves = []
+    this.dots = Array.from({ length: 19 }, () => {
+      const o = mesh(unit, glow, 0, 0, 0, arena, false)
+      o.scale.setScalar(0.045)
+      o.visible = false
+      return o
+    })
+  }
+  reset(active) {
+    if (this.live) this.record()
+    this.owner = profiles.current
+    this.live = active
+    arena.visible = active
+    dynamic.clear()
+    $('enemyBars').replaceChildren()
+    this.enemies = []
+    this.shots = []
+    this.loot = []
+    this.waves = []
+    this.p.armor = {}
+    this.p.weight = 0
+    this.p.set = ''
+    this.p.surge = 0
+    this.p.attack = null
+    this.p.draw = 0
+    this.p.recoil = 0
+    this.flow = 100
+    this.freeze = 0
+    this.chain = 0
+    this.crit = 0
+    this.refill = 0
+    this.fx = []
+    this.fallen = []
+    this.popups = []
+    this.ranks = {}
+    this.quality = {}
+
+    this.select(1)
+    for (const o of this.dots) o.visible = false
+    $('combat').hidden = $('inventory').hidden = $('hunt').hidden = !active
+    $('damage').style.opacity = 0
+    $('charge').hidden = true
+    if (!active) return
+    this.hp = 100
+    this.score =
+      this.wave =
+      this.time =
+      this.kills =
+      this.cool =
+      this.invuln =
+      this.delay =
+      this.flash =
+      this.guard =
+        0
+    this.bag = [0, 1, 0, 0, 0, 0]
+    const { weapon, armor, levels } = profiles.current.forge
+    if (armor)
+      for (const key of parts) {
+        this.p.armor[key] = armor
+        this.quality[key] = levels[armor]
+      }
+    this.equipSet()
+    if (weapon) {
+      const slot = gear[weapon].slot
+      this.bag[slot] = slot === 2 ? 20 : slot === 3 ? 2 : 1
+      this.ranks[slot] = levels[weapon]
+      this.select(slot)
+    }
+    this.drop('Blade', -2.8, 0)
+    this.drop('Shadowstalker Helmet', -6, -17)
+    this.drop('Shadowstalker Chestplate', 6, -17)
+    this.drop('Shadowstalker Boots', -12, -9.5)
+
+    this.drop('Bow', -0.94, -1.47)
+    this.drop('Spear', 2.9, 0)
+    this.drop('Tonic', -4, 2)
+    for (const [i, part] of ['Helmet', 'Chestplate', 'Boots'].entries()) {
+      this.drop(
+        'Windrunner ' + part,
+        ...[
+          [-6, -2],
+          [6, -2],
+          [-9, -5],
+        ][i],
+      )
+      this.drop(
+        'Vanguard ' + part,
+        ...[
+          [12, -9.5],
+          [-12, -15],
+          [0, -19],
+        ][i],
+      )
+    }
+    this.drop('Bow', 9, -5)
+    this.drop('Spear', -12, -15.9)
+    this.drop('Ward', 12, -15)
+    this.drop('Tonic', 0, -15.5)
+    this.nextWave()
+  }
+  record() {
+    if (profiles.current !== this.owner) return
+    const stats = profiles.current.stats
+    profiles.update({
+      score: max(stats.score, this.score),
+      wave: max(stats.wave, this.wave),
+      seconds: max(stats.seconds, Math.floor(this.time)),
+      kills: max(stats.kills, this.kills),
+    })
+  }
+  nextWave() {
+    this.wave++
+    this.record()
+    const n = min(6, 1 + this.wave)
+    for (let i = 0; i < n; i++)
+      this.enemies.push(
+        makeEnemy(
+          'Stalker',
+          (i % 2 ? 1 : -1) * (2 + Math.floor(i / 2) * 2),
+          -11 - i * 1.7,
+          this.wave,
+        ),
+      )
+    this.enemies.push(makeEnemy('Sentinel', 9, -5, this.wave))
+    if (this.wave >= 2) this.enemies.push(makeEnemy('Golem', 0, -13, this.wave))
+    if (this.wave >= 3)
+      this.enemies.push(makeEnemy('Sentinel', -9, -5, this.wave))
+    this.game.message(
+      'Wave ' +
+        this.wave +
+        ' · ' +
+        (this.wave === 1 ? 'E to collect gear' : 'Clear the ruins'),
+    )
+  }
+  drop(name, x, z, y = support(x, z), rank = 1) {
+    if (y < 0) return
+    if (this.loot.length >= 80) {
+      const oldest = this.loot.shift()
+      dynamic.remove(oldest.root)
+    }
+    const mat = luminous(colors[rank - 1])
+    const root = group(x, y, z, dynamic)
+    const shape = mesh(unit, mat, 0, 0.76, 0, root, false)
+    shape.scale.set(0.21, 0.38, 0.21)
+    if (name === 'Spear') box(0, 0.58, 0, 0.045, 1.1, 0.045, white, root)
+    if (name === 'Blade') {
+      box(0, 0.76, 0, 0.1, 1.02, 0.09, mat, root)
+      box(0, 0.47, 0, 0.45, 0.06, 0.1, white, root)
+    }
+    if (name === 'Bow')
+      mesh(bowArc, white, 0, 0.76, 0, root).rotation.z = PI / 2
+    const mark = mesh(ring, mat, 0, 0.04, 0, root, false)
+    mark.scale.setScalar(0.48)
+    mark.rotation.x = -PI / 2
+    box(0, 1.23, 0, 0.078, 2.4, 0.078, beamMats[rank - 1], root, false)
+    this.loot.push({ name, root, rank })
+  }
+  nearby() {
+    const p = position(this.p)
+    p.y -= 0.53
+    let best = 2.25,
+      result
+    for (let l of this.loot) {
+      const d = p.distanceTo(l.root.position) + 0.12
+      if (d < best) {
+        best = d
+        result = l
+      }
+    }
+    return result
+  }
+  collect() {
+    const item = this.nearby()
+    if (!item || this.p.action === 'Hanging') return false
+    const slot = names.indexOf(item.name)
+    if (item.name === 'Ward') this.guard = 6
+    else if (slot > 1) {
+      this.ranks[slot] = max(item.rank, this.ranks[slot] || 1)
+      this.bag[slot] =
+        slot === 4 ? 1 : slot === 3 ? 2 : this.bag[slot] + (slot === 2 ? 20 : 1)
+      if (slot <= 4) this.select(slot)
+    } else {
+      const [tier, part] = item.name.split(' ')
+      const sameTier = this.p.armor[part] === tier
+      this.p.armor[part] = tier
+      this.quality[part] = sameTier
+        ? max(item.rank, this.quality[part] || 1)
+        : item.rank
+      this.equipSet()
+    }
+    sound(item.rank >= 3 ? 'loot' : 'hit')
+    this.loot.splice(this.loot.indexOf(item), 1)
+    dynamic.remove(item.root)
+    this.game.message(
+      display(item.name) +
+        (slot === 5
+          ? ' collected'
+          : item.name === 'Ward'
+            ? ' active'
+            : ' equipped'),
+    )
+    return true
+  }
+  equipSet() {
+    this.p.set = fullSet(this.p.armor)
+    if (this.p.set !== 'Shadowstalker') this.crit = 0
+    this.p.weight = Object.values(this.p.armor).filter(
+      (t) => t === 'Vanguard',
+    ).length
+  }
+  get defense() {
+    return Object.entries(this.p.armor).reduce(
+      (v, [key, t]) =>
+        v + (t === 'Vanguard' ? 18 : 9) + ((this.quality[key] || 1) - 1),
+      0,
+    )
+  }
+  movement(event) {
+    if (['Vault', 'double', 'dash', 'Wall run'].includes(event)) {
+      this.flow = min(100, this.flow + (this.chain > 0 ? 16 : 10))
+      this.chain = 2
+      if (event !== 'Wall run' && this.p.set === 'Shadowstalker') this.crit = 3
+    }
+    if (event === 'roll' && this.p.set === 'Vanguard') {
+      const p = this.p
+      this.waves.push({
+        friendly: true,
+        shape: halo(p.x, p.y + 0.1, p.z, glow),
+        radius: 0.1,
+        hit: new Set(),
+      })
+      sound('slam')
+    }
+  }
+  select(slot) {
+    if (slot > 5) return
+    this.slot = slot
+    this.p.weapon = this.bag?.[slot] ? slot : 1
+    this.p.aim = this.drawing = false
+    this.p.draw = 0
+    this.p.attack = null
+    this.charge = 0
+    delete this.p.keys.rmb
+  }
+  pointer(button, down) {
+    const slot = this.slot
+    if (!this.live || slot === 1 || this.game.done) return
+    if (!this.bag[slot]) {
+      this.drawing = false
+      if (down) this.game.message('Empty slot · Collect glowing loot with E')
+      return
+    }
+    if (
+      this.cool > 0 ||
+      this.p.attack ||
+      (this.drawing && button === 0 && slot === 3)
+    )
+      return
+    const p = this.p
+    if (slot === 5) {
+      if (button === 0 && down) {
+        if (this.hp >= 100) {
+          this.game.message('Health already full')
+          return
+        }
+        this.hp = min(100, this.hp + 45)
+        this.bag[5]--
+        if (!this.bag[5]) p.weapon = 1
+        this.cool = 0.25
+      }
+      return
+    }
+    if (button === 0 && slot !== 2 && down) {
+      p.attack = attack(
+        slot === 3 ? 'thrust' : 'slash',
+        0.11,
+        0.082,
+        slot === 3 ? 0.24 : 0.15,
+      )
+      return
+    }
+    if (button === 2 && down) {
+      if (this.drawing) return
+      const price = gear[names[slot]].flow
+      if (this.flow < price) return this.game.message('Need ' + price + ' Flow')
+      if (slot === 4) {
+        if (p.action) return
+        const dx = -sin(p.yaw),
+          dz = -cos(p.yaw)
+        let length = 0
+        for (let i = 1; i <= 60; i++) {
+          if (
+            terrain.some(
+              (b) =>
+                b.y > p.y + 0.01 &&
+                inside(b, p.x + i * 0.1 * dx, p.z + i * 0.1 * dz, 0.2),
+            )
+          )
+            break
+          length = i * 0.1
+        }
+        if (!length) return
+        p.x += dx * length
+        p.z += dz * length
+        p.surge = 2
+        p.floor = null
+        this.flow -= price
+        this.cool = 0.42
+        sound('throw')
+        this.burst(position(p), new V(dx, 0, dz), 0x75fff1, 12)
+        return
+      }
+      if (slot === 2) {
+        this.flow -= price
+        this.bag[2] = max(0, this.bag[2] - 3)
+        for (const theta of [-0.14, 0, 0.14]) {
+          const shot = this.aim()
+          const inherited = new V(p.vx, p.vy, p.vz)
+          shot.velocity
+            .sub(inherited)
+            .applyAxisAngle(new V(0, 1, 0), theta)
+            .multiplyScalar(1.8)
+            .add(inherited)
+          shot.damage = 34 * power(this.ranks[2])
+          shot.chance = p.floor ? 0.12 : 0.55
+          this.projectile(shot)
+        }
+        sound('bow')
+        sound('arrow')
+        p.recoil = 0.18
+        if (!this.bag[2]) p.weapon = 1
+        this.cool = 0.4
+        return
+      }
+    }
+    if (!((slot === 2 && button === 0) || (slot === 3 && button === 2))) return
+    if (down) {
+      this.drawing = p.aim = true
+      this.charge = 0
+      if (slot === 2) sound('draw')
+    } else if (this.drawing) {
+      if (slot === 3) {
+        this.flow -= gear.Spear.flow
+        this.refill = 2.4
+      }
+      this.projectile(this.aim())
+      if (slot === 2) sound('bow')
+      sound(slot === 2 ? 'arrow' : 'throw')
+      p.recoil = 0.18
+      this.bag[slot]--
+      this.select(slot)
+      this.cool = 0.24
+    }
+  }
+  melee(kind) {
+    const dir = cam.getWorldDirection(new V()),
+      origin = position(this.p),
+      blade = kind === 'slash'
+    sound(kind)
+    for (const e of this.enemies) {
+      const d = e.root.position
+        .clone()
+        .add(new V(0, e.scale, 0))
+        .sub(origin)
+      if (
+        d.length() > (blade ? 2.95 : 3.8) ||
+        d.clone().normalize().dot(dir) < (blade ? 0.24 : 0.52)
+      )
+        continue
+      let clear = true
+      for (let u = 0.1; u < 1; u += 0.1) {
+        const q = origin.clone().addScaledVector(d, u)
+        if (solid(q.x, q.y, q.z)) clear = false
+      }
+      if (clear) {
+        this.strike(e, (blade ? 37 : 52) * power(this.ranks[this.slot]), dir, 6)
+        this.freeze = 0.045
+      }
+    }
+  }
+  aim() {
+    const p = this.p,
+      dir = cam.getWorldDirection(new V()),
+      origin = position(p)
+    let distance = 38
+    const ray = new T.Ray(cam.position, dir)
+    const minDist = max(0, origin.clone().sub(cam.position).dot(dir))
+    for (const e of this.enemies) {
+      const point = ray.intersectSphere(
+        new T.Sphere(
+          e.root.position.clone().add(new V(0, e.scale, 0)),
+          e.scale * 0.72,
+        ),
+        new V(),
+      )
+      if (point) {
+        const hitDist = point.distanceTo(cam.position)
+        if (hitDist > minDist + 0.25) distance = min(distance, hitDist)
+      }
+    }
+    const target = ray.at(distance, new V()),
+      spear = this.slot === 3
+    const velocity = target
+      .sub(origin)
+      .normalize()
+      .multiplyScalar((spear ? 12 : 16) + this.charge * (spear ? 14 : 24))
+      .add(new V(p.vx, p.vy, p.vz))
+    return {
+      position: origin,
+      velocity,
+      gravity: 12,
+      damage:
+        ((spear ? 84 : 24) + this.charge * (spear ? 72 : 43)) *
+        power(this.ranks[this.slot]),
+      spear,
+    }
+  }
+  projectile(o) {
+    const shape = o.enemy
+      ? mesh(orb, ember, 0, 0, 0, dynamic, false)
+      : box(
+          0,
+          0,
+          0,
+          o.spear ? 0.065 : 0.033,
+          o.spear ? 0.065 : 0.033,
+          o.spear ? 1.5 : 0.68,
+          o.spear ? glow : white,
+          dynamic,
+          false,
+        )
+    shape.position.copy(o.position)
+    this.shots.push({ ...o, shape, life: 5 })
+  }
+  burst(origin, dir, color, count) {
+    for (let i = 0; i < count && this.fx.length < 120; i++) {
+      const size = count > 12 ? 0.15 : 0.063
+      const shape = box(
+        origin.x,
+        origin.y,
+        origin.z,
+        size,
+        size,
+        size * 2,
+        luminous(color),
+        dynamic,
+        false,
+      )
+      const v = dir.clone().multiplyScalar(2 + Math.random() * 3)
+      v.x += Math.random() * 6 - 3
+      v.z += Math.random() * 6 - 3
+      v.y = 1 + Math.random() * 5
+      this.fx.push({ shape, v, life: count > 12 ? 0.53 : 0.27 })
+    }
+  }
+  effects(dt) {
+    for (const o of this.fx) {
+      o.life -= dt
+      o.v.y -= 18 * dt
+      o.shape.position.addScaledVector(o.v, dt)
+      o.shape.rotation.x += 12 * dt
+      o.shape.rotation.z += 6 * dt
+      if (o.life <= 0) dynamic.remove(o.shape)
+    }
+    this.fx = this.fx.filter((o) => o.life > 0)
+    for (const e of this.fallen) {
+      e.age += dt
+      e.root.rotation.x = -1.52 * (e.age / 0.36) ** 2
+      if (e.age >= 0.1) for (const [obj, mat] of e.surfaces) obj.material = mat
+      if (e.age >= 0.36) {
+        dynamic.remove(e.root)
+        this.burst(
+          e.root.position.clone().add(new V(0, 0.42, 0)),
+          e.knock.clone().normalize(),
+          e.tier.color,
+          21,
+        )
+      }
+    }
+    this.fallen = this.fallen.filter((e) => e.age < 0.36)
+    for (const n of this.popups) {
+      n.life -= dt
+      n.point.y += dt * 1.9
+      if (n.life <= 0) n.label.remove()
+    }
+    this.popups = this.popups.filter((n) => n.life > 0)
+  }
+  strike(e, damage, dir, force, chance = 0.1) {
+    if (e.hp <= 0) return
+    const crit = this.crit > 0 || Math.random() < chance
+    this.crit = 0
+    const amount = Math.round(damage * (crit ? 1.8 : 1))
+    e.hp = max(0, e.hp - amount)
+    e.flash = 0.1
+    e.hop = 0.28
+    for (const [obj] of e.surfaces) obj.material = flashMat
+    e.knock.copy(dir).normalize().multiplyScalar(force)
+    const point = e.root.position.clone().add(new V(0, e.scale * 1.38, 0))
+    this.burst(point, dir.clone().normalize(), crit ? 0xffc44f : 0xfff3dc, 8)
+    const label = document.createElement('div')
+    label.className = 'popup' + (crit ? ' crit' : '')
+    label.textContent = crit ? '✧ Crit ' + amount + ' ✧' : String(amount)
+    $('enemyBars').append(label)
+    this.popups.push({ label, point, life: 0.76 })
+    sound(crit ? 'crit' : 'hit')
+    if (!e.hp) {
+      const { x, z } = e.root.position
+      this.score += e.type === 'Golem' ? 350 : e.type === 'Sentinel' ? 180 : 100
+      this.kills++
+      const reward = (e.tier.advanced ? 7 : 3) + (e.type === 'Golem' ? 4 : 0)
+      profiles.addEssence(reward)
+      const rank = min(
+        5,
+        1 + Math.floor((this.wave - 1) / 3) + (Math.random() < 0.24 ? 1 : 0),
+      )
+      this.drop(
+        ['Tonic', 'Bow', 'Ward', 'Spear', 'Blade'][this.kills % 5],
+        x,
+        z,
+        support(x, z),
+        rank,
+      )
+      if (rank >= 3) sound('loot')
+      this.game.message(
+        '+' + reward + ' Essence · ' + rarities[rank - 1] + ' drop',
+      )
+      dynamic.remove(e.tell)
+      e.label.remove()
+      e.age = 0
+      this.fallen.push(e)
+      this.record()
+    }
+  }
+  hurt(amount, dir) {
+    if (this.invuln > 0 || this.guard > 0 || this.game.done) return
+    this.hp = max(0, this.hp - Math.ceil(amount * (1 - this.defense / 100)))
+    this.invuln = 0.66
+    this.flash = 0.44
+    this.p.vx += dir.x * 6
+    this.p.vz += dir.z * 6
+    this.p.vy = max(this.p.vy, 2.8)
+    this.p.carry = 0.25
+    if (!this.hp) {
+      this.game.done = true
+      this.record()
+      this.game.menu('defeat')
+    }
+  }
+  enemy(e, dt) {
+    const pos = e.root.position,
+      p = this.p,
+      d = new V(p.x - pos.x, 0, p.z - pos.z),
+      range = d.length(),
+      height = p.y - pos.y
+    d.normalize()
+    const heavy = e.type === 'Golem',
+      ranged = e.type === 'Sentinel'
+    e.root.rotation.y = Math.atan2(d.x, d.z)
+    const move = (dir, s, canClimb = false) => {
+      const x = pos.x + dir.x * s,
+        z = pos.z + dir.z * s
+      if (canClimb && e.hop <= 0) {
+        const stepH = walkableSupport(x, z)
+        if (
+          stepH >= 0 &&
+          ((height > 0.35 && stepH > pos.y + 0.2 && stepH <= pos.y + 2) ||
+            (height < -0.35 && stepH < pos.y - 0.2))
+        ) {
+          pos.x = x
+          pos.z = z
+          pos.y = stepH
+          e.hop = 0.28
+          return
+        }
+      }
+      if (abs(support(x, pos.z) - pos.y) < 0.2) pos.x = x
+      if (abs(support(pos.x, z) - pos.y) < 0.2) pos.z = z
+    }
+    move(e.knock, dt)
+    e.knock.multiplyScalar(Math.exp(-5 * dt))
+    e.cool -= dt
+    e.flash -= dt
+    e.hop = max(0, e.hop - dt)
+    e.stun = max(0, e.stun - dt)
+    if (e.flash <= 0 && e.flash > -dt * 2)
+      for (const [obj, mat] of e.surfaces) obj.material = mat
+    if (e.stun > 0) {
+      e.attack = null
+      e.cool = 0.5
+    } else if (e.attack) {
+      const a = e.attack
+      if (advanceAttack(a, dt)) {
+        if (ranged) {
+          const start = pos.clone().add(new V(0, 1.65 * e.scale, 0))
+          this.projectile({
+            position: start,
+            velocity: e.target
+              .clone()
+              .sub(start)
+              .normalize()
+              .multiplyScalar(7.4),
+            gravity: 0,
+            enemy: true,
+          })
+          sound('arrow')
+        } else if (heavy) {
+          this.waves.push({
+            shape: halo(pos.x, pos.y + 0.09, pos.z, ember),
+            radius: 0.1,
+            hit: false,
+          })
+          sound('slam')
+        } else {
+          e.dir = e.target.clone().sub(pos)
+          e.dir.y = 0
+          e.dir.normalize()
+          sound('thrust')
+        }
+      }
+      if (a.phase === 'strike' && !heavy && !ranged) {
+        move(e.dir, dt * 11)
+        if (
+          range < 1.3 &&
+          height < 0.91 &&
+          height > -1.7 &&
+          p.action !== 'Vault'
+        )
+          this.hurt(19, d)
+      }
+      if (a.phase === 'done') {
+        e.attack = null
+        e.cool = ranged ? 2.1 : heavy ? 1.92 : 1
+      }
+    } else if (e.cool <= 0 && (ranged || range < (heavy ? radius : 3.55))) {
+      e.attack = attack(
+        e.type,
+        ranged ? 0.93 : heavy ? 1.18 : 0.4,
+        heavy || ranged ? 0.14 : 0.32,
+        heavy ? 0.58 : 0.38,
+      )
+      e.target = position(p)
+      sound(e.type)
+    } else if (!ranged && range > 1.2) {
+      const x = pos.x,
+        z = pos.z
+      move(d, dt * (heavy ? 2 : 3.3 + min(1.8, this.wave * 0.24)), !heavy)
+      if (hypot(x - pos.x, z - pos.z) < dt * 0.45)
+        move(new V(-d.z, 0, d.x), dt * 2.9, !heavy)
+    }
+    const a = e.attack,
+      wind = a?.phase === 'anticipation',
+      strike = a?.phase === 'strike'
+    const u = wind ? a.progress : strike ? 1 - a.progress : 0
+    e.tell.visible = wind
+    e.tell.position.copy(pos)
+    e.tell.position.y += 0.06
+    e.tell.scale.setScalar(
+      heavy ? radius * min(1, 0.12 + u * 1.22) : ranged ? 1.15 : 1.5,
+    )
+    e.body.position.y =
+      0.34 * sin((PI * e.hop) / 0.28) + (ranged ? 0.12 * sin(this.time * 3) : 0)
+    e.body.scale.y = e.stun ? 0.68 : heavy || ranged ? 1 : 1 - 0.38 * u
+    e.body.rotation.x = e.stun
+      ? 0.52
+      : a?.phase === 'recovery'
+        ? 0.32 * (1 - a.progress)
+        : strike
+          ? 0.32
+          : 0
+    e.eyes.scale.y = 0.092 + u * 0.15
+    if (e.flash <= 0) e.eyes.material = wind ? flashMat : luminous(e.tier.color)
+    e.charge.visible = ranged && wind
+    e.charge.scale.setScalar(2.6 - 1.55 * u)
+    if (e.flash <= 0)
+      e.charge.material = u > 0.74 ? flashMat : luminous(e.tier.color)
+    for (const arm of e.arms)
+      arm.rotation.x = -0.18 - u * (heavy ? 2.78 : ranged ? 1.95 : 1.22)
+  }
+  vaultTarget() {
+    const p = this.p
+    if (
+      !p.floor ||
+      p.action ||
+      !p.keys.KeyE ||
+      !p.keys.KeyW ||
+      !p.sprint ||
+      p.cool > 0
+    )
+      return
+    const nx = sin(p.yaw),
+      nz = cos(p.yaw)
+    for (const e of this.enemies) {
+      const q = e.root.position,
+        dx = p.x - q.x,
+        dz = p.z - q.z,
+        d = dx * nx + dz * nz
+      if (
+        e.type !== 'Stalker' ||
+        e.hp <= 0 ||
+        abs(p.y - q.y) > 0.25 ||
+        d < 0.15 ||
+        d > 1.45 ||
+        abs(dx * nz - dz * nx) > 0.64
+      )
+        continue
+      if (solid(q.x - nx, p.y + 0.5, q.z - nz)) continue
+      p.grab(
+        { x: q.x, z: q.z, y: q.y + 1.24, w: 0.6, d: 0.6 },
+        { nx, nz, gap: d },
+        'Vault',
+      )
+      break
+    }
+  }
+  step(dt) {
+    const p = this.p
+    this.time += dt
+    this.cool -= dt
+    this.invuln -= dt
+    this.flash -= dt
+    this.guard -= dt
+    this.effects(dt)
+    this.chain = max(0, this.chain - dt)
+    this.crit = max(0, this.crit - dt)
+    this.flow = min(100, this.flow + dt * (this.chain > 0 ? 12 : 5))
+    p.surge = max(0, p.surge - dt)
+    p.recoil = max(0, p.recoil - dt)
+    if (this.refill > 0) {
+      this.refill -= dt
+      if (this.refill <= 0) {
+        this.bag[3] = 2
+        if (this.slot === 3) p.weapon = 3
+      }
+    }
+    if (p.attack) {
+      if (advanceAttack(p.attack, dt)) this.melee(p.attack.kind)
+      if (this.freeze > 0) return
+      if (p.attack.phase === 'done') p.attack = null
+    }
+    if (
+      !this.bag[2] &&
+      !this.bag[3] &&
+      !this.loot.some((i) => i.name === 'Bow' || i.name === 'Spear')
+    )
+      this.drop('Bow', 0, -1.5)
+    if (this.drawing) p.draw = this.charge = min(1, this.charge + dt * 1.65)
+    for (const e of this.enemies) if (e.hp > 0) this.enemy(e, dt)
+    this.enemies = this.enemies.filter((e) => e.hp > 0)
+    for (const s of this.shots) {
+      advance(s, dt)
+      s.life -= dt
+      s.shape.position.copy(s.position)
+      s.shape.lookAt(s.position.clone().add(s.velocity))
+      const { x, y, z } = s.position
+      if (s.enemy) {
+        if (hypot(p.x - x, p.z - z) < 0.55 && y >= p.y && y < p.y + 1.95) {
+          this.hurt(16, s.velocity.clone().normalize())
+          s.life = 0
+        }
+      } else
+        for (const e of this.enemies) {
+          const a = e.root.position
+          if (
+            hypot(x - a.x, z - a.z) < 0.61 * e.scale &&
+            y > a.y &&
+            y < a.y + e.scale * 1.92
+          ) {
+            this.strike(
+              e,
+              s.damage,
+              s.velocity.clone().normalize(),
+              s.spear ? 7 : 3,
+              s.chance,
+            )
+            s.life = 0
+            break
+          }
+        }
+      if (s.life <= 0 || solid(x, y, z) || y < -3) {
+        dynamic.remove(s.shape)
+        s.life = 0
+      }
+    }
+    this.shots = this.shots.filter((s) => s.life > 0)
+    for (const w of this.waves) {
+      w.radius += dt * 7.4
+      w.shape.scale.setScalar(w.radius)
+      const a = w.shape.position,
+        d = new V(p.x - a.x, 0, p.z - a.z)
+      if (w.friendly) {
+        for (const e of this.enemies) {
+          const delta = e.root.position.clone().sub(a)
+          if (
+            !w.hit.has(e) &&
+            abs(delta.y) < 1.8 &&
+            delta.length() < w.radius + 0.3
+          ) {
+            w.hit.add(e)
+            e.knock.copy(delta.normalize()).multiplyScalar(12)
+            e.stun = 1.5
+          }
+        }
+      } else if (
+        d.length() <= radius &&
+        !w.hit &&
+        abs(d.length() - w.radius) < 0.53 &&
+        abs(p.y - a.y) < 0.49
+      ) {
+        this.hurt(34, d.normalize())
+        w.hit = true
+      }
+      if (w.radius >= radius) dynamic.remove(w.shape)
+    }
+    this.waves = this.waves.filter((w) => w.radius < radius)
+    if (this.enemies.every((e) => e.hp <= 0) && !this.game.done) {
+      if (!this.delay) {
+        this.delay = 3
+        this.score += 250
+        this.hp = min(100, this.hp + 20)
+        this.record()
+        this.game.message('Wave clear · +250')
+      }
+      this.delay -= dt
+      if (this.delay <= 0) {
+        this.delay = 0
+        this.nextWave()
+      }
+    }
+  }
+  hud() {
+    for (const n of this.popups) {
+      const v = n.point.clone().project(cam)
+      n.label.hidden = v.z < 0 || v.z > 1
+      if (!n.label.hidden)
+        n.label.style.cssText =
+          'left:' +
+          (1 + v.x) * 50 +
+          '%;top:' +
+          (1 - v.y) * 50 +
+          '%;opacity:' +
+          min(1, n.life * 4)
+    }
+    for (const l of this.loot) {
+      l.root.rotation.y = this.time * 2
+      l.root.children[0].position.y = 0.77 + 0.14 * sin(this.time * 3)
+    }
+    for (const e of this.enemies) {
+      const point = e.root.position.clone()
+      point.y += 2.2 * e.scale
+      point.project(cam)
+      e.label.hidden =
+        point.z > 1 || point.z < 0 || abs(point.x) > 0.98 || e.hp <= 0
+      if (!e.label.hidden) {
+        const cue =
+          e.stun > 0
+            ? 'STUN'
+            : e.attack?.phase === 'anticipation'
+              ? { Golem: 'JUMP', Sentinel: 'DODGE', Stalker: 'LUNGE' }[e.type]
+              : ''
+        e.label.textContent =
+          '[Lv.' +
+          e.tier.level +
+          '] ' +
+          e.tier.title +
+          '  ' +
+          e.hp +
+          '/' +
+          e.max +
+          (cue ? ' · ' + cue : '')
+        e.label.style.cssText =
+          'left:' +
+          (point.x + 1) * 50 +
+          '%;top:' +
+          (1 - point.y) * 50 +
+          '%;--hp:' +
+          max(0, e.hp / e.max) * 100 +
+          '%;color:' +
+          (cue ? '#ffbd79' : 'white')
+      }
+    }
+    const selected = names[this.slot],
+      weapon = gear[selected]
+    $('ability').textContent =
+      weapon && this.bag[this.slot]
+        ? display(selected) + ' · ' + weapon.flow + ' Flow'
+        : this.refill > 0 && this.slot === 3
+          ? 'Recharging · ' + this.refill.toFixed(1) + ' s'
+          : ''
+    $('flow').value = this.flow
+    $('gear').textContent =
+      'Flow ' +
+      Math.floor(this.flow) +
+      ' / 100  ·  ' +
+      (this.p.set || 'No full set') +
+      (this.crit > 0
+        ? ' · CRIT ' + this.crit.toFixed(1)
+        : this.p.surge > 0
+          ? ' · SURGE'
+          : '')
+    $('health').value = this.hp
+    $('armor').value = this.defense
+    $('vitals').textContent =
+      'HP ' +
+      this.hp +
+      '   /   ARM ' +
+      this.defense +
+      (this.guard > 0 ? ' · WARD' : '')
+    $('damage').style.opacity = max(0, this.flash)
+    $('hunt').textContent =
+      'Wave ' +
+      this.wave +
+      '   /   ' +
+      this.score +
+      ' pts   /   ' +
+      Math.floor(this.time) +
+      ' s'
+    const nearby = this.nearby()
+    if (nearby) {
+      const [tier, part] = nearby.name.split(' ')
+      const worn = part && this.p.armor[part]
+      const swapNote =
+        worn && worn !== tier
+          ? ' (replaces ' +
+            rarities[(this.quality[part] || 1) - 1] +
+            ' ' +
+            worn +
+            ')'
+          : ''
+      $('cue').hidden = false
+      $('cue').style.color = colors[nearby.rank - 1]
+      $('cue').textContent =
+        'E · ' +
+        rarities[nearby.rank - 1] +
+        ' ' +
+        display(nearby.name) +
+        swapNote +
+        ' · ' +
+        (gear[nearby.name]?.info ||
+          gear[tier]?.info ||
+          (nearby.name === 'Ward' ? '6 s immunity' : '+45 HP'))
+    }
+    $('charge').hidden = !this.drawing
+    $('charge').value = this.charge
+    let path = this.drawing ? this.aim() : null
+    for (const dot of this.dots) {
+      dot.visible = !!path
+      if (path) {
+        advance(path, 0.055)
+        dot.position.copy(path.position)
+        if (solid(path.position.x, path.position.y, path.position.z))
+          path = null
+      }
+    }
+    const text = this.bag.map((v, i) =>
+      i ? i + ' ' + names[i] + (i > 1 && !(i === 4 && v) ? ' ×' + v : '') : '',
+    )
+    if (
+      this.signature !==
+      text.join() + this.slot + JSON.stringify(this.ranks)
+    ) {
+      this.signature = text.join() + this.slot + JSON.stringify(this.ranks)
+      $('inventory').innerHTML = text
+        .slice(1)
+        .map(
+          (v, i) =>
+            '<span style="--tier:' +
+            colors[(this.ranks[i + 1] || 1) - 1] +
+            '" title="' +
+            display(names[i + 1]) +
+            '" class="' +
+            (this.slot === i + 1 ? 'on' : '') +
+            '">' +
+            v +
+            '</span>',
+        )
+        .join('')
+    }
+  }
+}
