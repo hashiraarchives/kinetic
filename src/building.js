@@ -1,8 +1,9 @@
 import { profiles } from './profileService.js'
 import { T, group, box, dark, orange, white, tile, batchGroup } from './world.js'
 import { inside } from './physics.js'
-import { items, valid, piece, parseCourse } from './course.js'
-export { items, parseCourse }
+import { items, valid, piece, parseCourse, encodeCourseHash } from './course.js'
+export { items, parseCourse, encodeCourseHash }
+const DRAFT_KEY = 'kinetic.draft.v1'
 const V = T.Vector3
 const snap = (x) => Math.round(x * 2) / 2
 function bounds(b) {
@@ -69,6 +70,9 @@ export class Builder {
   root = group()
   base = { x: 0, y: 0, z: 0, w: 48, h: 1, d: 48 }
   pieces = []
+  history = []
+  future = []
+  dirty = false
   slot = 1
   q = 0
   material = new T.MeshBasicMaterial({
@@ -90,7 +94,12 @@ export class Builder {
     this.outline = new T.Box3Helper(new T.Box3(), 0xffffff)
     this.root.add(this.outline)
     try {
-      if (profiles.current.courses.length) this.load()
+      const draft = localStorage.getItem(DRAFT_KEY)
+      if (draft) {
+        this.pieces = parseCourse(draft)
+        this.dirty = this.pieces.length > 0
+        this.rebuild()
+      } else if (profiles.current.courses.length) this.load()
     } catch {}
   }
   get blocks() {
@@ -171,15 +180,48 @@ export class Builder {
     }
     batchGroup(this.objects)
   }
+  pushHistory() {
+    this.history.push(this.serialize())
+    if (this.history.length > 50) this.history.shift()
+    this.future.length = 0
+  }
+  saveDraft() {
+    try {
+      if (this.pieces.length) localStorage.setItem(DRAFT_KEY, this.serialize())
+      else localStorage.removeItem(DRAFT_KEY)
+    } catch {}
+  }
+  undo() {
+    if (!this.history.length) return 'Nothing to undo'
+    this.future.push(this.serialize())
+    this.pieces = parseCourse(this.history.pop())
+    this.dirty = true
+    this.rebuild()
+    this.saveDraft()
+    return 'Undo · ' + this.pieces.length + ' pieces'
+  }
+  redo() {
+    if (!this.future.length) return 'Nothing to redo'
+    this.history.push(this.serialize())
+    this.pieces = parseCourse(this.future.pop())
+    this.dirty = true
+    this.rebuild()
+    this.saveDraft()
+    return 'Redo · ' + this.pieces.length + ' pieces'
+  }
   edit(place) {
     if (place) {
       if (!this.candidate) return 'Aim at a clear surface · Two gates maximum'
+      this.pushHistory()
       this.pieces.push(this.candidate)
     } else {
       if (!this.target) return 'Aim at a placed piece'
+      this.pushHistory()
       this.pieces.splice(this.pieces.indexOf(this.target), 1)
     }
+    this.dirty = true
     this.rebuild()
+    this.saveDraft()
   }
   serialize() {
     return JSON.stringify({
@@ -193,12 +235,22 @@ export class Builder {
       ]),
     })
   }
+  shareUrl(baseUrl) {
+    return (baseUrl || '') + encodeCourseHash(this.serialize())
+  }
   save(title = 'My course') {
     profiles.course(title, this.serialize())
+    this.dirty = false
+    try {
+      localStorage.removeItem(DRAFT_KEY)
+    } catch {}
   }
   load(str = profiles.current.courses[0]?.json) {
     if (!str) throw Error('No saved course yet')
     this.pieces = parseCourse(str)
+    this.history.length = 0
+    this.future.length = 0
+    this.dirty = false
     this.rebuild()
   }
   export() {

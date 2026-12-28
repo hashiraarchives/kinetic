@@ -6,10 +6,12 @@ import { profilePanel } from './profileUI.js'
 import { portrait, renderView } from './animation.js'
 import { hub } from './hub.js'
 import { arena } from './combatSystem.js'
-import { $, cam, canvas, r, scene, drills, park, school } from './world.js'
+import { $, cam, canvas, r, scene, sun, drills, park, school } from './world.js'
 import { Game } from './modeManager.js'
 import { bind } from './input.js'
-import { items } from './building.js'
+import { items, encodeCourseHash } from './building.js'
+import { decodeCourseHash } from './course.js'
+import { settings, settingsPanel } from './settings.js'
 
 const art = [
   'M12 23V12a2 2 0 0 1 4 0v8V7a2 2 0 0 1 4 0v12V6a2 2 0 0 1 4 0v14V9a2 2 0 0 1 4 0v13l2-4q4-3 4 1l-5 12-5 4H14L6 23q-2-6 3-3Z',
@@ -47,6 +49,7 @@ $('hotbar').innerHTML = art
   )
   .join('')
 export const game = new Game()
+settings.apply(game, sun, r)
 game.input = bind(canvas, game)
 const panel = document.querySelector('article')
 const overlay = $('overlay')
@@ -66,10 +69,11 @@ function controls() {
   if (game.adventure)
     rows.push(
       ['E', 'Pick up / vault'],
+      ['Q / F', 'Buckler parry'],
       ['1', 'Acrobatics'],
       ['2', 'Bow · hold LMB'],
-      ['3', 'Spear · LMB / RMB'],
-      ['4', 'Blade · RMB blink'],
+      ['3', 'Spear · 2-hit / RMB'],
+      ['4', 'Gladius · 3-hit / RMB'],
       ['5', 'Tonic'],
       ['RMB', 'Fan / throw / blink'],
       ['C', 'Roll / tuck'],
@@ -79,6 +83,7 @@ function controls() {
       ['RMB', 'Place'],
       ['LMB', 'Remove'],
       ['Q', 'Rotate'],
+      ['Z / Y', 'Undo / redo'],
       ['1', 'Parkour'],
     )
   else
@@ -176,9 +181,53 @@ function menu(page, msg = '') {
       help: 'Movement guide',
       replace: 'Replace course?',
       library: 'Saved courses',
+      settings: 'Settings',
+      welcome: 'Welcome to Kinetic',
+      shared: 'Shared course loaded',
     }[page],
   )
   if (msg) el('p', msg)
+  if (page === 'settings')
+    return settingsPanel({ el, btn, grid, game, sun, r, menu, resume, panel })
+  if (page === 'welcome') {
+    el(
+      'p',
+      '3D parkour sandbox & Colosseum arena. Capture the mouse to look around, chain vaults and wall-runs, build custom courses, or battle waves with historical-arcane arms and timed buckler parries.',
+    )
+    const dismiss = (fn) => {
+      settings.set('welcomed', true)
+      fn()
+    }
+    btn('Enter Central Hub', () => dismiss(() => resume()), panel, true)
+    const g = grid()
+    btn('Training drills', () => dismiss(() => go('Training', 0)), g)
+    btn('Play Summit', () => dismiss(() => go('Play')), g)
+    btn('Colosseum combat', () => dismiss(() => go('Adventure')), g)
+    btn('Creative builder', () => dismiss(() => go('Creative')), g)
+    btn('Settings & Controls', () => {
+      settings.set('welcomed', true)
+      menu('settings')
+    })
+    return
+  }
+  if (page === 'shared') {
+    const count = game.builder.pieces.length
+    const playable = game.builder.gates.length === 2
+    el(
+      'p',
+      'Loaded ' +
+        count +
+        ' pieces from the shared URL.' +
+        (playable
+          ? ' Ready to race immediately or customize in Creative.'
+          : ' Open in Creative to explore or add start/finish gates.'),
+    )
+    if (playable)
+      btn('Play shared course', () => go('Play', 0, true), panel, true)
+    btn('Edit in Creative', () => go('Creative'), panel, !playable)
+    btn('Return to Hub', () => go('Hub'))
+    return
+  }
   if (page === 'forge') return armory({ el, btn, menu, resume, panel })
   if (page === 'events')
     return eventsPanel({ el, btn, grid, game, menu, resume, panel })
@@ -204,11 +253,14 @@ function menu(page, msg = '') {
   }
   const builder = game.builder
   if (page === 'finish') {
+    const dStr = game.ghost.formatDelta(game.lastDelta)
     el(
       'p',
       'Time ' +
         game.time.toFixed(2) +
-        ' s · Personal best ' +
+        ' s' +
+        (dStr ? ' (' + dStr + ' vs PB)' : '') +
+        ' · Personal best ' +
         game.best.toFixed(2) +
         ' s',
     )
@@ -296,23 +348,24 @@ function menu(page, msg = '') {
     btn('Resume', () => resume(), panel, true)
     const quick = grid()
     btn('Switch mode', () => menu('modes'), quick)
+    btn('Settings', () => menu('settings'), quick)
     btn('Movement guide', () => menu('help'), quick)
     btn('Wardrobe', () => menu('wardrobe'), quick)
     btn('Player profile', () => menu('profile'), quick)
-    if (game.mode === 'Hub') btn('Armory · Forge', () => menu('forge'))
+    if (game.mode === 'Hub') btn('Armory · Forge', () => menu('forge'), quick)
     if (game.mode === 'Hub') btn('Hub events · Skyline', () => menu('events'))
     mixer(el, grid, btn)
     if (game.adventure)
       el(
         'p',
-        'Hold LMB to draw the bow or tap to thrust and slash. RMB fires a fan, charges a spear throw or blinks. Chain parkour to restore Flow. Jump red rings. Use slot 5 to heal.',
+        'Hold LMB for bow draw or chain LMB melee combos (3-hit Gladius, 2-hit Spear). Press Q or F for Buckler Parry to deflect attacks & unlock Riposte crits. RMB fires fan / throws spear / blinks.',
       )
     if (game.training) btn('Select lesson', () => menu('lessons'))
     if (game.play) btn('Restart course', () => go('Play', 0, game.custom))
     if (game.creative) {
       el(
         'p',
-        'First gate starts the run. Second gate finishes it. Name a course to save it. Reusing a name replaces that save.',
+        'First gate starts the run. Second gate finishes it. Name a course to save it. Drafts autosave on this device.',
       )
       const title = el('input', '')
       title.placeholder = 'Course name'
@@ -337,8 +390,35 @@ function menu(page, msg = '') {
         },
         g,
       )
+      btn('Undo (Z)', () => menu('pause', builder.undo()), g)
+      btn('Redo (Y)', () => menu('pause', builder.redo()), g)
       btn('Export JSON', () => builder.export(), g)
       btn('Import JSON', () => $('file').click(), g)
+      const shareWrap = el('div', '')
+      shareWrap.className = 'shareBox'
+      btn(
+        'Copy shareable course link',
+        async () => {
+          if (!builder.pieces.length)
+            return menu('pause', 'Place at least one piece to share a link.')
+          const base =
+            typeof location !== 'undefined'
+              ? location.origin + location.pathname
+              : ''
+          const url = base + encodeCourseHash(builder.serialize())
+          try {
+            await navigator.clipboard.writeText(url)
+            menu('pause', 'Share link copied! Anyone with this link can play.')
+          } catch {
+            shareWrap.replaceChildren()
+            const box = el('input', '', shareWrap)
+            box.value = url
+            box.readOnly = true
+            box.select()
+          }
+        },
+        shareWrap,
+      )
       if (builder.gates.length === 2)
         btn('Play my course', () => go('Play', 0, true))
       btn('Clear build', () => {
@@ -411,7 +491,7 @@ function frame(now) {
   } else if (game.page === 'wardrobe') {
     elapsed += dt
     portrait.armor = game.player.armor
-    const groups = [hub, park, school, arena, game.builder.root],
+    const groups = [hub, park, school, arena, game.builder.root, game.ghost.mesh.root],
       before = groups.map((g) => g.visible)
     groups.forEach((g) => (g.visible = false))
     portrait(elapsed)
@@ -442,5 +522,39 @@ function frame(now) {
     )
   }
   requestAnimationFrame(frame)
+window.addEventListener('beforeunload', (e) => {
+  if (game.builder.dirty && game.builder.pieces.length) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+})
+if (typeof location !== 'undefined') {
+  const shared = decodeCourseHash(location.hash)
+  if (shared) {
+    try {
+      game.builder.load(shared)
+      menu('shared')
+    } catch {}
+  } else if (!settings.data.welcomed) {
+    menu('welcome')
+  }
+}
 }
 requestAnimationFrame(frame)
+window.addEventListener('beforeunload', (e) => {
+  if (game.builder.dirty && game.builder.pieces.length) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+})
+if (typeof location !== 'undefined') {
+  const shared = decodeCourseHash(location.hash)
+  if (shared) {
+    try {
+      game.builder.load(shared)
+      menu('shared')
+    } catch {}
+  } else if (!settings.data.welcomed) {
+    menu('welcome')
+  }
+}

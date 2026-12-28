@@ -161,35 +161,151 @@ for (const s of [-1, 1]) {
   plate(box(s * 0.059, 0, -0.115, 0.026, 0.11, 0.107, white, a), 'Boots')
 }
 plate(box(0, 0.24, -0.43, 0.95, 0.034, 0.05, white, arms), 'Helmet')
+function makeBuckler(parent, first) {
+  const root = group(0, 0, 0, parent)
+  if (first) root.scale.setScalar(0.56)
+  const rim = new T.MeshStandardMaterial({
+    color: 0xc99a56,
+    metalness: 0.55,
+    roughness: 0.35,
+    flatShading: true,
+  })
+  const iron = new T.MeshStandardMaterial({
+    color: 0x3b4458,
+    metalness: 0.45,
+    roughness: 0.45,
+    flatShading: true,
+  })
+  const ward = new T.MeshBasicMaterial({
+    color: 0x76fff0,
+    transparent: true,
+    opacity: 0.55,
+  })
+  const disc = mesh(
+    new T.CylinderGeometry(0.28, 0.28, 0.04, 14),
+    iron,
+    0,
+    0,
+    0,
+    root,
+    !first,
+  )
+  disc.rotation.x = Math.PI / 2
+  const boss = mesh(
+    new T.SphereGeometry(0.095, 10, 8),
+    rim,
+    0,
+    0,
+    -0.025,
+    root,
+    !first,
+  )
+  boss.scale.z = 0.55
+  const edge = mesh(
+    new T.TorusGeometry(0.275, 0.024, 6, 18),
+    rim,
+    0,
+    0,
+    -0.01,
+    root,
+    false,
+  )
+  const glyph = mesh(
+    new T.TorusGeometry(0.18, 0.016, 6, 18),
+    ward,
+    0,
+    0,
+    -0.028,
+    root,
+    false,
+  )
+  root.visible = false
+  return { root, ward, glyph, edge }
+}
 function weapons(parent, first) {
   const root = group(0, 0, 0, parent)
   if (first) root.scale.setScalar(0.52)
-  const spear = group(0, 0, 0, root),
-    bow = group(0, 0, 0, root)
-  box(0, 0, 0, 0.037, 0.037, 1.95, 0x724636, spear)
+  const bronze = 0xd39f54,
+    steel = 0x8ea0b5,
+    darkSteel = 0x45536a,
+    ash = 0x6b4530,
+    leather = 0x33221d
+  const runeMat = new T.MeshBasicMaterial({ color: 0x76fff0 })
+
+  // Winged Partisan / Valkyrie Spear (ashwood shaft, bronze butt-cap, boar-spear cross-lugs, fluted leaf blade)
+  const spear = group(0, 0, 0, root)
+  box(0, 0, 0.06, 0.04, 0.04, 1.98, ash, spear)
+  box(0, 0, 1.06, 0.052, 0.052, 0.14, bronze, spear) // weighted butt cap
+  box(0, 0, -0.35, 0.048, 0.048, 0.34, leather, spear) // grip wrap
+  box(0, 0, -0.92, 0.064, 0.064, 0.16, darkSteel, spear) // iron socket
+  box(0, 0, -0.92, 0.29, 0.036, 0.06, bronze, spear) // historical partisan cross-lugs
   mesh(
-    new T.ConeGeometry(0.083, 0.36, 6),
-    0x93ffee,
+    new T.ConeGeometry(0.095, 0.44, 4),
+    steel,
     0,
     0,
-    -1.1,
+    -1.2,
     spear,
   ).rotation.x = -Math.PI / 2
-  const strings = [],
-    blade = group(0, 0, 0, root)
-  const edge = new T.MeshBasicMaterial({ color: 0x73ffee })
-  box(0, 0, 0, 0.06, 0.065, 0.42, 0x252d46, blade)
-  box(0, 0, -0.16, 0.1, 0.39, 0.064, 0xffb35d, blade)
-  box(0, 0, -0.65, 0.053, 0.13, 0.94, 0x506a88, blade)
-  box(0, 0.062, -0.65, 0.056, 0.024, 0.94, edge, blade)
+  box(0, 0, -1.14, 0.025, 0.068, 0.32, runeMat, spear, false) // runic fuller inlay
+
+  // Composite Recurve Warbow (layered horn/yew S-limbs, bronze nocks, knocked war arrow)
+  const bow = group(0, 0, 0, root),
+    strings = []
+  box(0, 0, 0.035, 0.056, 0.24, 0.062, leather, bow) // leather riser grip
+  box(0, 0, 0.01, 0.064, 0.09, 0.02, runeMat, bow, false) // gale sigil riser plate
+  for (let s of [-1, 1]) {
+    box(0, s * 0.24, 0.08, 0.048, 0.34, 0.052, 0xc78243, bow).rotation.x =
+      s * 0.34
+    box(0, s * 0.49, 0.12, 0.04, 0.26, 0.044, 0xe2b274, bow).rotation.x =
+      -s * 0.22 // recurve tip flare
+    box(0, s * 0.62, 0.1, 0.046, 0.06, 0.048, bronze, bow) // bronze nock
+    strings.push(box(0, s * 0.31, 0.201, 0.012, 0.62, 0.012, white, bow))
+  }
+  const arrow = group(0, 0, 0, bow)
+  box(0, 0, -0.18, 0.018, 0.018, 0.88, ash, arrow, false)
   mesh(
-    new T.ConeGeometry(0.081, 0.26, 4),
+    new T.ConeGeometry(0.032, 0.12, 4),
+    runeMat,
+    0,
+    0,
+    -0.66,
+    arrow,
+    false,
+  ).rotation.x = -Math.PI / 2
+  box(0, 0, 0.22, 0.06, 0.008, 0.14, white, arrow, false)
+  box(0, 0, 0.22, 0.008, 0.06, 0.14, white, arrow, false)
+  arrow.visible = false
+
+  // Runed Colosseum Gladius / Spatha (bronze pommel, leather hilt, cruciform guard, fullered steel + arcane edge)
+  const blade = group(0, 0, 0, root)
+  const edge = new T.MeshBasicMaterial({ color: 0x73ffee })
+  mesh(new T.SphereGeometry(0.055, 8, 6), bronze, 0, 0, 0.24, blade) // pommel
+  box(0, 0, 0.04, 0.052, 0.06, 0.36, leather, blade) // ribbed hilt
+  box(0, 0, -0.15, 0.085, 0.42, 0.065, bronze, blade) // brass crossguard
+  box(0, 0, -0.15, 0.105, 0.12, 0.08, darkSteel, blade) // guard collar
+  box(0, 0, -0.66, 0.044, 0.145, 0.96, steel, blade) // double-edged steel blade
+  box(0, 0, -0.62, 0.052, 0.036, 0.78, darkSteel, blade) // central fuller
+  box(0, 0.072, -0.66, 0.046, 0.02, 0.94, edge, blade, false) // upper runic bevel
+  box(0, -0.072, -0.66, 0.046, 0.02, 0.94, edge, blade, false) // lower runic bevel
+  mesh(
+    new T.ConeGeometry(0.086, 0.28, 4),
+    steel,
+    0,
+    0,
+    -1.27,
+    blade,
+  ).rotation.x = -Math.PI / 2
+  mesh(
+    new T.ConeGeometry(0.052, 0.3, 4),
     edge,
     0,
     0,
-    -1.24,
+    -1.29,
     blade,
+    false,
   ).rotation.x = -Math.PI / 2
+
   const material = new T.MeshBasicMaterial({
     color: 0x85ffed,
     transparent: true,
@@ -198,7 +314,7 @@ function weapons(parent, first) {
     depthWrite: false,
   })
   const arc = mesh(
-    new T.RingGeometry(0.85, 1.25, 20, 1, 0, 1.22),
+    new T.RingGeometry(0.82, 1.32, 22, 1, 0, 1.48),
     material,
     0,
     0,
@@ -207,18 +323,30 @@ function weapons(parent, first) {
     false,
   )
   arc.rotation.x = -Math.PI / 2
-  const streak = box(0, 0, -0.77, 0.095, 0.1, 1.18, material, root, false)
-  for (let s of [-1, 1]) {
-    box(0, s * 0.31, 0.092, 0.055, 0.68, 0.058, 0xe29950, bow).rotation.x =
-      s * 0.33
-    strings.push(box(0, s * 0.31, 0.201, 0.012, 0.62, 0.012, white, bow))
+  const streak = box(0, 0, -0.82, 0.11, 0.11, 1.32, material, root, false)
+  return {
+    spear,
+    bow,
+    arrow,
+    root,
+    strings,
+    blade,
+    arc,
+    streak,
+    material,
+    runeMat,
+    edge,
   }
-  return { spear, bow, root, strings, blade, arc, streak, material }
 }
 const held = weapons(limbs[1].fore, false),
-  fp = weapons(hands[1], true)
+  fp = weapons(hands[1], true),
+  heldBuckler = makeBuckler(limbs[0].fore, false),
+  fpBuckler = makeBuckler(hands[0], true)
 held.root.position.y = -0.334
 fp.root.position.z = -0.27
+heldBuckler.root.position.set(-0.08, -0.26, -0.06)
+heldBuckler.root.rotation.y = Math.PI / 2
+fpBuckler.root.position.set(0.08, 0.05, -0.22)
 let previous = ''
 export function accessories(p, time, first) {
   const outf = profiles.current.outfit,
@@ -259,6 +387,10 @@ export function accessories(p, time, first) {
     dip = 0,
     yaw = 0,
     tilt = 0,
+    comboDir = 1,
+    guard = 0,
+    parry = 0,
+    finisher = false,
   } = p.pose || {}
   const draw = p.weapon === 2 ? p.draw || 0 : 0,
     kick = (p.recoil || 0) / 0.18,
@@ -266,28 +398,66 @@ export function accessories(p, time, first) {
   const tremor = draw > 0.97 ? 0.004 * Math.sin(time * 81) : 0
   const bob = Math.sin(time * 11) * Math.min(0.021, p.speed * 0.0026)
   hands.forEach((a, i) => {
-    a.rotation.x = -0.3 + tilt + kick * 0.12
-    a.rotation.y = (i ? 0.22 : -0.22) + yaw + (i ? swing * 0.65 : 0)
+    const g = i === 0 ? guard : 0
+    a.rotation.x =
+      -0.3 +
+      tilt +
+      kick * 0.12 +
+      (i === 0 ? g * 0.28 + parry * 0.22 : -guard * 0.18)
+    a.rotation.y =
+      (i ? 0.22 : -0.22) +
+      yaw +
+      (i ? swing * 0.85 * comboDir : -g * 0.62 - parry * 0.25)
+    a.rotation.z = i ? swing * 0.38 * comboDir : g * 0.34
     a.position.y =
-      -0.24 + (i ? bob : -bob) + aim * 0.077 + dip + tremor - kick * 0.034
+      -0.24 +
+      (i ? bob : -bob) +
+      aim * 0.077 +
+      dip +
+      tremor -
+      kick * 0.034 +
+      g * 0.12 +
+      parry * 0.05
     a.position.z =
       -0.37 -
-      (i ? 0.235 * thrust : 0) +
+      (i ? 0.26 * thrust : 0) +
       (i ? 0.065 : 0.102) * draw +
-      kick * 0.08
+      kick * 0.08 -
+      g * 0.09 -
+      parry * 0.11
     a.position.x =
-      (i ? 0.275 : -0.275) + yaw * 0.24 + (i ? -0.122 * draw : 0.245 * draw)
+      (i ? 0.275 : -0.275) +
+      yaw * 0.24 +
+      (i ? -0.122 * draw + swing * 0.09 * comboDir : 0.245 * draw + g * 0.17)
   })
+  const showBuckler =
+    !!p.inCombat &&
+    p.weapon !== 2 &&
+    !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up'].includes(p.action)
+  for (const b of [fpBuckler, heldBuckler]) {
+    b.root.visible = showBuckler
+    b.ward.color.set(parry > 0.05 ? 0xffdf6b : guard > 0.05 ? 0x7dfcff : 0x56c9c2)
+    b.ward.opacity = parry > 0.05 ? 0.95 : guard > 0.05 ? 0.82 : 0.32
+    b.glyph.scale.setScalar(1 + parry * 0.32)
+  }
+  const trailColor = finisher || p.riposte ? 0xffd766 : 0x85ffed
   for (const w of [fp, held]) {
     w.spear.visible = p.weapon === 3
     w.bow.visible = p.weapon === 2
+    w.arrow.visible = p.weapon === 2 && draw > 0.02
+    w.arrow.position.z = 0.27 * draw
     w.blade.visible = p.weapon === 4
-    w.blade.rotation.x = 0.66 - 0.45 * thrust
-    w.root.rotation.y = swing * 0.68
+    w.blade.rotation.x = 0.66 - 0.52 * thrust
+    w.blade.rotation.z = swing * 0.62 * comboDir
+    w.root.rotation.y = swing * 0.78 * comboDir
     w.arc.visible = w.blade.visible && trail > 0
+    w.arc.scale.x = comboDir
     w.streak.visible = w.spear.visible && trail > 0
-    w.arc.rotation.z = Math.PI / 2 - 1.14
-    w.material.opacity = trail * 0.56
+    w.arc.rotation.z = Math.PI / 2 - 1.18
+    w.material.color.set(trailColor)
+    w.material.opacity = trail * 0.64
+    w.edge.color.set(p.riposte ? 0xffdc64 : 0x73ffee)
+    w.runeMat.color.set(p.riposte ? 0xffdc64 : 0x76fff0)
     w.strings.forEach((o, i) => {
       o.position.z = 0.201 + 0.27 * draw
       o.scale.y = Math.hypot(0.62, 0.54 * draw)
@@ -295,19 +465,33 @@ export function accessories(p, time, first) {
     })
   }
   if (
-    p.weapon > 1 &&
-    p.weapon < 5 &&
-    !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up'].includes(p.action)
+    !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up'].includes(p.action) &&
+    ((p.weapon > 1 && p.weapon < 5) || guard > 0.05)
   ) {
-    limbs[1].arm.rotation.x =
-      1.09 + thrust * 0.46 + tilt + dip + bob - kick * 0.21 - draw * 0.16
-    limbs[1].arm.rotation.z += yaw - swing * 0.81
-    limbs[1].fore.rotation.x = 0.32 + draw * 0.37
-    held.root.rotation.x = -1.41 - thrust * 0.45 + kick * 0.18
-    if (p.weapon === 2 && aim) {
-      limbs[0].arm.rotation.x = 1.16 - draw * 0.53
-      limbs[0].fore.rotation.x = 0.32 + draw * 0.83
-      limbs[0].arm.rotation.z = 0.54
+    if (p.weapon > 1 && p.weapon < 5) {
+      limbs[1].arm.rotation.x =
+        1.09 + thrust * 0.56 + tilt + dip + bob - kick * 0.21 - draw * 0.16 - guard * 0.35
+      limbs[1].arm.rotation.z += yaw - swing * 0.92 * comboDir
+      limbs[1].fore.rotation.x = 0.32 + draw * 0.37 + guard * 0.45
+      held.root.rotation.x = -1.41 - thrust * 0.48 + kick * 0.18
+      // Torso twist for melee swings and archer stance (readable in 3rd-person / PVP!)
+      torso.rotation.y += swing * 0.44 * comboDir + (p.weapon === 2 ? draw * 0.36 : 0)
+      if (p.weapon === 3 && thrust !== 0) {
+        // Off-hand guides the partisan shaft during spear thrust
+        limbs[0].arm.rotation.x = 0.95 + thrust * 0.38
+        limbs[0].arm.rotation.z = -0.34
+        limbs[0].fore.rotation.x = 0.55 - thrust * 0.22
+      }
+      if (p.weapon === 2 && aim) {
+        limbs[0].arm.rotation.x = 1.16 - draw * 0.53
+        limbs[0].fore.rotation.x = 0.32 + draw * 0.83
+        limbs[0].arm.rotation.z = 0.54
+      }
+    }
+    if (guard > 0.05 || parry > 0.05) {
+      limbs[0].arm.rotation.x = 1.28 + parry * 0.32
+      limbs[0].arm.rotation.z = -0.58 - parry * 0.18
+      limbs[0].fore.rotation.x = 0.92 - parry * 0.36
     }
   }
 }

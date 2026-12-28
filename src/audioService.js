@@ -216,6 +216,25 @@ export class AudioService {
         this.noise(1010, 0.32, 0.48)
         glide(647, 126, 0.28)
         break
+      case 'parry':
+        glide(1180, 1240, 0.42, 0.16, 'triangle')
+        glide(1775, 1690, 0.52, 0.12, 'sine', 0.012)
+        glide(2640, 2410, 0.36, 0.08, 'sine', 0.02)
+        this.noise(4200, 0.09, 0.34)
+        break
+      case 'guard':
+        glide(260, 92, 0.16, 0.2, 'triangle')
+        this.noise(920, 0.12, 0.3)
+        break
+      case 'finisher':
+        this.noise(3400, 0.24, 0.46)
+        glide(680, 170, 0.22, 0.15, 'triangle')
+        break
+      case 'boss':
+        glide(110, 108, 1.35, 0.18, 'sawtooth')
+        glide(164.8, 162, 1.35, 0.12, 'triangle', 0.06)
+        glide(220, 218, 1.2, 0.09, 'sine', 0.12)
+        break
     }
   }
   update(game) {

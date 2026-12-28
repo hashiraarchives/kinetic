@@ -46,6 +46,25 @@ export function bind(canvas, game) {
   })
   window.addEventListener('keydown', (e) => {
     if (game.busy) return
+    let k = e.code
+    if (
+      !game.paused &&
+      game.mode === 'Creative' &&
+      (e.ctrlKey || e.metaKey) &&
+      !e.altKey &&
+      !['INPUT', 'SELECT'].includes(e.target.tagName)
+    ) {
+      if (k === 'KeyZ') {
+        e.preventDefault()
+        game.undoRedo(e.shiftKey)
+        return
+      }
+      if (k === 'KeyY') {
+        e.preventDefault()
+        game.undoRedo(true)
+        return
+      }
+    }
     if (
       e.ctrlKey ||
       e.metaKey ||
@@ -53,7 +72,6 @@ export function bind(canvas, game) {
       ['INPUT', 'SELECT'].includes(e.target.tagName)
     )
       return
-    let k = e.code
     if (k === 'Escape' || k === 'KeyM') {
       if (!e.repeat) {
         if (game.paused) game.resume()
@@ -109,6 +127,9 @@ export function bind(canvas, game) {
     if (k === 'KeyR') game.reset()
     if (k === 'KeyB') game.toggleControls()
     if (k === 'KeyQ' && game.mode === 'Creative') game.builder.rotate()
+    if (k === 'KeyZ' && game.mode === 'Creative') game.undoRedo(false)
+    if (k === 'KeyY' && game.mode === 'Creative') game.undoRedo(true)
+    if ((k === 'KeyQ' || k === 'KeyF') && game.adventure) game.combat.parry()
     if (/^Digit[1-9]$/.test(k)) game.select(+k.slice(-1))
     if (k === 'Enter') game.advance()
     if (keys.rmb && ['KeyC', 'KeyA', 'KeyD'].includes(k)) game.player.trick(k)

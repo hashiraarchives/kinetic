@@ -33,6 +33,7 @@ export class HubActivities {
   }
   enter(active) {
     this.race.cancel()
+    this.game.ghost?.stop()
     $('hubInfo').hidden = !active
     $('race').hidden = true
     theme(active ? profiles.current.hunt.theme : 'Classic')
@@ -123,21 +124,38 @@ export class HubActivities {
       this.game.checkpoint = pads[run.pad]
       this.guide = run.pad * 3 + 1
       audio.chime(result)
+      let deltaStr = ''
+      if (result === 'start') {
+        this.game.ghost?.start('skyline')
+      } else if (result === 'checkpoint') {
+        const d = this.game.ghost?.checkpoint(run.pad - 1, run.elapsed)
+        deltaStr = this.game.ghost?.formatDelta(d) || ''
+      } else {
+        const d = this.game.ghost?.finish(run.elapsed, result === 'record')
+        deltaStr = this.game.ghost?.formatDelta(d) || ''
+      }
       this.game.message(
         result === 'start'
           ? 'Skyline · Run started'
           : result === 'checkpoint'
-            ? 'CP ' + run.pad + ' · Split ' + run.last.toFixed(2) + 's'
+            ? 'CP ' +
+              run.pad +
+              ' · Split ' +
+              run.last.toFixed(2) +
+              's' +
+              (deltaStr ? ' (' + deltaStr + ')' : '')
             : (result === 'record' ? 'Personal best' : 'Finish') +
               ' · ' +
               run.elapsed.toFixed(2) +
-              's',
+              's' +
+              (deltaStr ? ' (' + deltaStr + ')' : ''),
       )
       if (!run.active) {
         this.game.checkpoint = pads[0]
         this.game.toast = 4
       }
     }
+    if (this.race.active) this.game.ghost?.record(this.race.elapsed, p, dt)
     if (
       this.race.active &&
       this.guide < this.race.next * 3 &&

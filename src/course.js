@@ -82,3 +82,54 @@ export function parseCourse(str) {
   }
   return list
 }
+
+function toBase64Url(str) {
+  const bytes = new TextEncoder().encode(str)
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  const b64 =
+    typeof btoa === 'function'
+      ? btoa(bin)
+      : Buffer.from(bytes).toString('base64')
+  return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function fromBase64Url(token) {
+  const pad = token.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = pad + '='.repeat((4 - (pad.length % 4)) % 4)
+  if (typeof atob === 'function') {
+    const bin = atob(padded)
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    return new TextDecoder().decode(bytes)
+  }
+  return Buffer.from(padded, 'base64').toString('utf8')
+}
+
+export function encodeCourseHash(jsonStr) {
+  const list = parseCourse(jsonStr)
+  const compact = JSON.stringify({
+    version: 1,
+    pieces: list.map(({ kind, x, y, h, z, q }) => [
+      kind,
+      x,
+      +(y - h).toFixed(4),
+      z,
+      q,
+    ]),
+  })
+  return '#course=' + toBase64Url(compact)
+}
+
+export function decodeCourseHash(hash) {
+  if (typeof hash !== 'string') return null
+  const match = hash.match(/(?:^|[#&])course=([A-Za-z0-9_-]+)/)
+  if (!match || match[1].length > 80000) return null
+  try {
+    const json = fromBase64Url(match[1])
+    parseCourse(json)
+    return json
+  } catch {
+    return null
+  }
+}

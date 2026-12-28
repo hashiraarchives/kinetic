@@ -132,28 +132,32 @@ export function renderView(p, dt, time, first, blocks) {
   let back = new V(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
   let length = first ? 0 : 4.55
   if (!first)
-    for (let d = 0.32; d < 4.55; d += 0.12) {
+    for (let d = 0.2; d < 4.55; d += 0.08) {
       let q = focus.clone().addScaledVector(back, d)
       if (
         blocks.some(
           (b) =>
-            abs(q.x - b.x) < b.w / 2 + 0.1 &&
-            abs(q.z - b.z) < b.d / 2 + 0.1 &&
-            q.y < b.y + 0.12 &&
-            q.y > b.y - (b.h || 10),
+            !(b.h <= 0.16) &&
+            abs(q.x - b.x) < b.w / 2 + 0.16 &&
+            abs(q.z - b.z) < b.d / 2 + 0.16 &&
+            q.y < b.y + 0.14 &&
+            q.y > b.y - (b.h ?? 12) - 0.08,
         )
       ) {
-        length = d - 0.12
+        length = max(0, d - 0.14)
         break
       }
     }
   body.visible = length > 0.8
   cam.position.copy(focus).addScaledVector(back, length)
-  cam.position.y += bounce.value
+  cam.position.y += bounce.value + camShakeY.value
+  cam.position.x += camShakeX.value
   cam.rotation.set(
-    -pitch - (first ? 0.095 * sin((pi * p.frontTime) / 0.54) : 0),
-    yaw,
-    bank.value,
+    -pitch -
+      (first ? 0.095 * sin((pi * p.frontTime) / 0.54) : 0) +
+      camShakeY.value * 0.28,
+    yaw + camShakeX.value * 0.24,
+    bank.value + camShakeX.value * 0.35,
     'YXZ',
   )
   cam.updateMatrixWorld()
@@ -174,7 +178,9 @@ function spring(state, target, rate, dt) {
 }
 const springs = new WeakMap(),
   bank = { value: 0, velocity: 0 },
-  bounce = { value: 0, velocity: 0 }
+  bounce = { value: 0, velocity: 0 },
+  camShakeX = { value: 0, velocity: 0 },
+  camShakeY = { value: 0, velocity: 0 }
 const joints = [
   torso,
   ...limbs.flatMap((l) => [l.arm, l.fore, l.thigh, l.shin]),
@@ -278,9 +284,15 @@ function motion(p, dt, time) {
       )
     }
   }
+  if (p.camKick) {
+    camShakeX.velocity += p.camKick.x || 0
+    camShakeY.velocity += p.camKick.y || 0
+    p.camKick = null
+  }
+  const baseFov = p.baseFov || 62
   cam.fov = spring(
     fov,
-    p.aim ? 52 : 62 + clamp((p.speed - 4) * 1.75, 0, 12),
+    p.aim ? baseFov - 10 : baseFov + clamp((p.speed - 4) * 1.75, 0, 12),
     10,
     dt,
   )
@@ -294,6 +306,8 @@ function motion(p, dt, time) {
     dt,
   )
   spring(bounce, 0, 16, dt)
+  spring(camShakeX, 0, 26, dt)
+  spring(camShakeY, 0, 26, dt)
 }
 import { profiles } from './profileService.js'
 const fov = { value: 62, velocity: 0 }
@@ -359,7 +373,13 @@ const windOrigin = new V(),
 
 // Sample the simulation phase, with view inertia independent of frame rate.
 function weaponPose(p, dt) {
-  const state = (p.pose ??= { heading: p.yaw, elevation: p.pitch, dip: 0 })
+  const state = (p.pose ??= {
+    heading: p.yaw,
+    elevation: p.pitch,
+    dip: 0,
+    guard: 0,
+    parry: 0,
+  })
   const ease = 1 - Math.exp(-dt * 12)
   const wrap = Math.atan2(
     sin(p.yaw - state.heading),
@@ -371,20 +391,25 @@ function weaponPose(p, dt) {
   state.tilt = clamp((p.pitch - state.elevation) * 0.44, -0.13, 0.13)
   state.dip +=
     (-p.impact * 0.091 - min(1, abs(p.vy) / 10) * 0.046 - state.dip) * ease
+  const guardTarget = p.guarding ? 1 : 0
+  state.guard += (guardTarget - state.guard) * (1 - Math.exp(-dt * 22))
+  state.parry = min(1, (p.parryFlash || 0) / 0.25)
   const a = p.attack,
     t = a?.progress || 0
   const f = t * t * (3 - 2 * t)
   state.thrust = !a
     ? 0
     : a.phase === 'anticipation'
-      ? -0.53 * f
+      ? -0.58 * f
       : a.phase === 'strike'
-        ? 0.64 + 0.36 * f
+        ? 0.68 + 0.38 * f
         : 1 - f
   state.swing = a?.kind === 'slash' ? state.thrust : 0
+  state.comboDir = a?.step === 1 ? -1 : 1
+  state.finisher = a?.step === 2
   state.trail =
     a?.phase === 'strike'
-      ? 0.55 + 0.45 * sin(pi * t)
+      ? 0.62 + 0.38 * sin(pi * t)
       : a?.phase === 'recovery'
         ? max(0, 0.55 - t * 2)
         : 0

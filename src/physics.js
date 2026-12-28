@@ -20,6 +20,9 @@ function faceAt(p, b) {
 export class Player {
   keys = {}
   weight = 0
+  sensitivity = 1
+  invertY = false
+  baseFov = 62
   constructor(events) {
     this.event = events
     this.spawn({ x: 0, y: 0, z: 0 })
@@ -69,9 +72,14 @@ export class Player {
     return this.keys.ShiftLeft || this.keys.ShiftRight
   }
   look(dx, dy) {
-    this.turnDelta -= dx * 0.0025
-    this.yaw -= dx * 0.0025
-    this.pitch = clamp(this.pitch + dy * 0.0025, -1.42, 1.48)
+    const s = 0.0025 * (this.sensitivity || 1)
+    this.turnDelta -= dx * s
+    this.yaw -= dx * s
+    this.pitch = clamp(
+      this.pitch + dy * s * (this.invertY ? -1 : 1),
+      -1.42,
+      1.48,
+    )
   }
   dash(side, forward) {
     if (
@@ -165,7 +173,7 @@ export class Player {
           ? 0.64
           : 0.89
   }
-  traverse(dt, side) {
+  traverse(dt, side, blocks = []) {
     const b = this.edge,
       { nx, nz, grip: g } = this
     if (this.action === 'Hanging') {
@@ -182,18 +190,32 @@ export class Player {
         return
       }
       const slide = side * dt * 1.75 * Math.sign(cos(this.yaw - this.face) || 1)
+      let tx = this.x,
+        tz = this.z
       if (nz)
-        this.x = g.x = clamp(
+        tx = clamp(
           this.x + nz * slide,
           b.x - b.w / 2 + 0.14,
           b.x + b.w / 2 - 0.14,
         )
       if (nx)
-        this.z = g.z = clamp(
+        tz = clamp(
           this.z - nx * slide,
           b.z - b.d / 2 + 0.14,
           b.z + b.d / 2 - 0.14,
         )
+      const blocked = blocks.some(
+        (o) =>
+          o !== b &&
+          !(o.h <= 0.16) &&
+          this.y < o.y - 0.001 &&
+          this.y + 1.86 > bottom(o) + 0.001 &&
+          inside(o, tx, tz, 0.22),
+      )
+      if (!blocked) {
+        if (nz) this.x = g.x = tx
+        if (nx) this.z = g.z = tz
+      }
       return
     }
     const t = min(1, this.age / this.duration),
@@ -323,7 +345,7 @@ export class Player {
     this.jump -= dt
     if (this.floor && !blocks.includes(this.floor)) this.floor = null
     if (['Hanging', 'Vault', 'Pull-up', 'Climb'].includes(this.action)) {
-      this.traverse(dt, side)
+      this.traverse(dt, side, blocks)
       return
     }
     if (this.action === 'Handstand') {
@@ -492,11 +514,24 @@ export class Player {
   integrate(dt, blocks) {
     const last = this.floor,
       prev = this.y,
-      head = this.keys.KeyC && last ? 1.35 : 1.86
+      R = 0.22
+    let crouch = !!(this.keys.KeyC && last)
+    if (!crouch && last) {
+      for (const b of blocks) {
+        if (b.h <= 0.16 || !inside(b, this.x, this.z, R - 0.02)) continue
+        const bot = bottom(b)
+        if (bot >= prev + 1.3 && bot < prev + 1.86) {
+          crouch = true
+          break
+        }
+      }
+    }
+    const head = crouch ? 1.35 : 1.86
     let x = this.x + this.vx * dt,
       z = this.z + this.vz * dt,
       y = prev + this.vy * dt
     this.floor = null
+    // Axis-separated horizontal resolution with clamping (prevents grazing pass-through)
     for (const b of blocks) {
       if (
         prev >= b.y - 0.001 ||
@@ -504,31 +539,100 @@ export class Player {
         b.h <= 0.16
       )
         continue
-      if (inside(b, x, this.z, 0.19) && !inside(b, this.x, this.z, 0.19)) {
-        x = this.x
-        this.vx = 0
+      const hx = b.w / 2 + R,
+        hz = b.d / 2 + R
+      if (abs(this.z - b.z) < hz - 0.0005 && abs(x - b.x) < hx) {
+        const dx = this.x - b.x
+        if (abs(dx) >= hx - 0.002) {
+          x = b.x + (dx >= 0 ? hx : -hx)
+          this.vx = 0
+        } else if (this.vx !== 0 && Math.sign(this.vx) !== Math.sign(dx || this.vx)) {
+          x = this.x
+          this.vx = 0
+        }
       }
-      if (inside(b, x, z, 0.19) && !inside(b, x, this.z, 0.19)) {
-        z = this.z
-        this.vz = 0
+      if (abs(x - b.x) < hx - 0.0005 && abs(z - b.z) < hz) {
+        const dz = this.z - b.z
+        if (abs(dz) >= hz - 0.002) {
+          z = b.z + (dz >= 0 ? hz : -hz)
+          this.vz = 0
+        } else if (this.vz !== 0 && Math.sign(this.vz) !== Math.sign(dz || this.vz)) {
+          z = this.z
+          this.vz = 0
+        }
+      }
+    }
+    // Vertical resolution (ceiling uses body radius so angled jumps cannot clip underside corners)
+    for (const b of blocks) {
+      const bot = bottom(b)
+      if (
+        inside(b, x, z, R - 0.02) &&
+        prev + head <= bot + 0.002 &&
+        y + head > bot
+      ) {
+        y = bot - head
+        this.vy = min(0, this.vy)
+      }
+      if (!inside(b, x, z)) continue
+      if (
+        (prev >= b.y - 0.001 && y <= b.y && this.vy <= 0) ||
+        (b.h <= 0.16 && prev >= bot - 0.001 && y < b.y && this.vy <= 0)
+      ) {
+        if (!this.floor || b.y >= y) {
+          y = b.y
+          this.floor = b
+        }
+      }
+    }
+    // 2-pass 3D MTV depenetration: guarantees no cube phasing from any angle, corner, or leg graze
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of blocks) {
+        if (b.h <= 0.16) continue
+        const bot = bottom(b)
+        if (y >= b.y - 0.001 || y + head <= bot + 0.001) continue
+        const hx = b.w / 2 + R,
+          hz = b.d / 2 + R
+        const dx = x - b.x,
+          dz = z - b.z
+        const penX = hx - abs(dx),
+          penZ = hz - abs(dz)
+        if (penX <= 0 || penZ <= 0) continue
+        const penTop = b.y - y,
+          penBot = y + head - bot
+        if (
+          prev >= b.y - 0.06 &&
+          this.vy <= 0 &&
+          penTop <= 0.12 &&
+          penTop < min(penX, penZ) &&
+          inside(b, x, z, 0.08)
+        ) {
+          y = b.y
+          this.floor = b
+          continue
+        }
+        if (
+          prev + head <= bot + 0.06 &&
+          this.vy > 0 &&
+          penBot <= 0.12 &&
+          penBot < min(penX, penZ)
+        ) {
+          y = bot - head
+          this.vy = 0
+          continue
+        }
+        if (penX < penZ) {
+          const sx = dx >= 0 ? 1 : -1
+          x = b.x + sx * hx
+          if (this.vx * sx < 0) this.vx = 0
+        } else {
+          const sz = dz >= 0 ? 1 : -1
+          z = b.z + sz * hz
+          if (this.vz * sz < 0) this.vz = 0
+        }
       }
     }
     this.x = x
     this.z = z
-    for (const b of blocks) {
-      if (!inside(b, x, z)) continue
-      if (prev + head <= bottom(b) && y + head > bottom(b)) {
-        y = bottom(b) - head
-        this.vy = 0
-      }
-      if (
-        (prev >= b.y - 0.001 && y <= b.y && this.vy <= 0) ||
-        (b.h <= 0.16 && prev >= bottom(b) - 0.001 && y < b.y && this.vy <= 0)
-      ) {
-        y = b.y
-        this.floor = b
-      }
-    }
     this.y = y
     if (this.floor) {
       this.doubleReady = true

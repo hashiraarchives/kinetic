@@ -30,15 +30,55 @@ export const arena = group()
 arena.visible = false
 export const terrain = []
 const glow = new T.MeshBasicMaterial({ color: 0x66f7ee }),
-  ember = new T.MeshBasicMaterial({ color: 0xff6150 })
+  ember = new T.MeshBasicMaterial({ color: 0xff6150 }),
+  flame = new T.MeshBasicMaterial({ color: 0xffb347 }),
+  bannerMat = new T.MeshStandardMaterial({
+    color: 0x9b2434,
+    flatShading: true,
+    roughness: 0.85,
+  }),
+  goldMat = new T.MeshStandardMaterial({
+    color: 0xd8a34f,
+    metalness: 0.45,
+    roughness: 0.35,
+    flatShading: true,
+  })
 function plinth(x, y, z, w, d, kind = 2) {
   const h = y + 1
   terrain.push({ x, y, z, w, d, kind, h })
-  box(x, y - h / 2, z, w, h, d, 0x63627a, arena)
-  box(x, y - 0.098, z, w + 0.015, 0.21, d + 0.015, 0xd3d2dd, arena)
+  const isFloor = y === 0 && w >= 30
+  box(x, y - h / 2, z, w, h, d, isFloor ? 0xb99f7d : 0x5c586a, arena)
+  box(
+    x,
+    y - 0.098,
+    z,
+    w + 0.015,
+    0.21,
+    d + 0.015,
+    isFloor ? 0xcab291 : 0xd8d0c3,
+    arena,
+  )
   for (let s of [-1, 1]) {
-    box(x, y - 0.25, z + (s * d) / 2, w, 0.066, 0.025, glow, arena)
-    box(x + (s * w) / 2, y - 0.25, z, 0.025, 0.066, d, glow, arena)
+    box(
+      x,
+      y - 0.25,
+      z + (s * d) / 2,
+      w,
+      0.066,
+      0.025,
+      isFloor ? goldMat : glow,
+      arena,
+    )
+    box(
+      x + (s * w) / 2,
+      y - 0.25,
+      z,
+      0.025,
+      0.066,
+      d,
+      isFloor ? goldMat : glow,
+      arena,
+    )
   }
 }
 plinth(0, 0, -6, 36, 36)
@@ -53,26 +93,143 @@ for (let s of [-1, 1]) {
     box(s * 4, 2, -12 + i, 0.44, 0.2, 0.32, glow, arena)
   for (let j = 0; j < 5; j++) {
     const h = 6 + 4 * sin(j * 2) + j
-    box(19 * s, h / 2, -23 + j * 8, 1.9, h, 2, 0x44425a, arena)
-    box(19 * s, h, -23 + j * 8, 2, 0.12, 2, glow, arena)
+    box(19 * s, h / 2, -23 + j * 8, 1.9, h, 2, 0xbba88c, arena)
+    box(19 * s, h, -23 + j * 8, 2.15, 0.26, 2.15, 0xd8c8ae, arena)
+    box(19 * s, h + 0.22, -23 + j * 8, 2, 0.12, 2, goldMat, arena)
   }
 }
 plinth(0, 3.2, -19, 5, 5)
 plinth(0, 1.5, -15.5, 4, 2, 4)
+// Central Colosseum sand medallion rings & inlaid cardinal lines
+for (const [rad, thick, mat] of [
+  [5.2, 0.08, goldMat],
+  [9.6, 0.07, 0x8f775c],
+  [14.2, 0.09, goldMat],
+]) {
+  const cRing = mesh(
+    new T.TorusGeometry(rad, thick, 6, 48),
+    mat,
+    0,
+    0.024,
+    -6,
+    arena,
+    false,
+  )
+  cRing.rotation.x = -PI / 2
+}
+// Grand curved 2-tier Colosseum amphitheater colonnade ringing the arena
+const brazierFlames = []
+for (let i = 0; i < 24; i++) {
+  const a = (i * 2 * PI) / 24
+  const rx = 28.5 * sin(a),
+    rz = -6 + 28.5 * cos(a)
+  // Lower sandstone wall bay + pier
+  const pier = box(rx, 4.4, rz, 2.1, 9.2, 2.4, 0xb9a487, arena, false)
+  pier.rotation.y = a
+  // Upper colonnade tier
+  const upper = box(
+    30.8 * sin(a),
+    11.2,
+    -6 + 30.8 * cos(a),
+    2.4,
+    6.4,
+    2.8,
+    0xa99276,
+    arena,
+    false,
+  )
+  upper.rotation.y = a
+  // Recessed dark arch shadow & upper spectator entablature
+  const mid = a + PI / 24
+  const archWall = box(
+    29.3 * sin(mid),
+    2.2,
+    -6 + 29.3 * cos(mid),
+    5.6,
+    4.6,
+    1.1,
+    0x433b44,
+    arena,
+    false,
+  )
+  archWall.rotation.y = mid
+  const cornice = box(
+    28.4 * sin(mid),
+    8.9,
+    -6 + 28.4 * cos(mid),
+    7.8,
+    0.9,
+    2.8,
+    0xd3c1a5,
+    arena,
+    false,
+  )
+  cornice.rotation.y = mid
+  const crown = box(
+    30.8 * sin(mid),
+    14.5,
+    -6 + 30.8 * cos(mid),
+    8.4,
+    1.0,
+    3.2,
+    0xc4b092,
+    arena,
+    false,
+  )
+  crown.rotation.y = mid
+  if (i % 2 === 0) {
+    const flag = box(
+      27.1 * sin(a),
+      6.8,
+      -6 + 27.1 * cos(a),
+      1.3,
+      3.4,
+      0.08,
+      bannerMat,
+      arena,
+      false,
+    )
+    flag.rotation.y = a
+    const trimFlag = box(
+      27.04 * sin(a),
+      5.2,
+      -6 + 27.04 * cos(a),
+      1.32,
+      0.24,
+      0.09,
+      goldMat,
+      arena,
+      false,
+    )
+    trimFlag.rotation.y = a
+  }
+  if (i % 3 === 0) {
+    const bx = 21.8 * sin(a),
+      bz = -6 + 21.8 * cos(a)
+    box(bx, 1.35, bz, 0.95, 2.7, 0.95, 0x484452, arena, false)
+    box(bx, 2.85, bz, 1.35, 0.35, 1.35, goldMat, arena, false)
+    brazierFlames.push([bx, 3.35, bz])
+  }
+}
 for (let j = 0; j < 3; j++)
   mesh(
     new T.TorusGeometry(3.6 + j * 0.55, 0.055, 6, 48),
-    j === 1 ? glow : 0x383445,
+    j === 1 ? glow : goldMat,
     0,
     7,
     -24,
     arena,
   )
 for (let i = -5; i <= 5; i++) {
-  box(i * 3, 0.019, -6, 0.019, 0.01, 36, 0x918b9f, arena)
-  box(0, 0.019, i * 3 - 6, 36, 0.01, 0.019, 0x918b9f, arena)
+  box(i * 3, 0.019, -6, 0.019, 0.01, 36, 0xa89275, arena)
+  box(0, 0.019, i * 3 - 6, 36, 0.01, 0.019, 0xa89275, arena)
 }
 batchGroup(arena)
+const torches = brazierFlames.map(([bx, by, bz]) => {
+  const f = mesh(new T.OctahedronGeometry(0.42), flame, bx, by, bz, arena, false)
+  f.scale.set(0.72, 1.35, 0.72)
+  return f
+})
 const dynamic = group(0, 0, 0, arena),
   unit = new T.OctahedronGeometry(1),
   orb = new T.SphereGeometry(0.16, 8, 6),
@@ -112,27 +269,44 @@ function luminous(color) {
     lootMats.set(color, new T.MeshBasicMaterial({ color }))
   return lootMats.get(color)
 }
-function makeEnemy(type, x, z, wave) {
+function makeEnemy(type, x, z, wave, boss = false) {
   const brute = type === 'Golem',
     archer = type === 'Sentinel',
     y = support(x, z),
     root = group(x, y, z, dynamic)
-  const tier = variant(type, wave),
-    core = tier.advanced
-      ? 0x251737
-      : brute
-        ? 0x4e3d50
-        : archer
-          ? 0x52387f
-          : 0x243048
+  const tier = boss
+      ? {
+          level: 10 + wave,
+          advanced: true,
+          title: 'Imperator Champion',
+          color: 0xffcc4d,
+        }
+      : variant(type, wave),
+    core = boss
+      ? 0x262030
+      : tier.advanced
+        ? 0x251737
+        : brute
+          ? 0x4e3d50
+          : archer
+            ? 0x52387f
+            : 0x243048
   const light = luminous(tier.color),
-    scale = (brute ? 1.65 : archer ? 1.1 : 0.89) * (tier.advanced ? 1.16 : 1)
+    scale = boss
+      ? 2.15
+      : (brute ? 1.65 : archer ? 1.1 : 0.89) * (tier.advanced ? 1.16 : 1)
   const body = group(0, 0, 0, root)
   root.scale.setScalar(scale)
   box(0, 1, 0, 0.72, 0.8, 0.5, core, body)
   box(0, 1.56, 0, 0.58, 0.42, 0.5, core, body)
   const eyes = box(0, 1.56, 0.261, 0.44, 0.092, 0.035, light, body)
   box(0, 1, 0.258, 0.215, 0.215, 0.032, light, body).rotation.z = 0.785
+  if (boss) {
+    // Imperial gladiator helmet crest + gilded pauldrons + runic halberd
+    box(0, 1.92, 0, 0.14, 0.34, 0.62, 0xb82435, body)
+    box(0, 1.77, 0, 0.64, 0.1, 0.56, goldMat, body)
+    box(0, 1.32, 0, 1.24, 0.26, 0.56, goldMat, body)
+  }
   let arms = []
   for (let s of [-1, 1]) {
     const limb = group(0.49 * s, 1.34, 0, body)
@@ -144,12 +318,17 @@ function makeEnemy(type, x, z, wave) {
       box(0.59 * s, 1.56, 0, 0.1, 0.98, 0.11, light, body).rotation.z =
         -s * 0.45
   }
+  if (boss) {
+    // Champion war-halberd in right arm
+    box(0, -0.58, 0.55, 0.08, 0.08, 1.85, 0x6b4530, arms[1])
+    box(0, -0.58, 1.35, 0.1, 0.52, 0.34, light, arms[1])
+  }
   const charge = mesh(orb, light, 0, 1.65, 0.57, body, false)
   charge.visible = false
   if (tier.advanced) {
     const aura = mesh(ring, light, 0, 1.2, 0, body, false)
     aura.rotation.x = PI / 2
-    aura.scale.setScalar(0.83)
+    aura.scale.setScalar(boss ? 1.02 : 0.83)
     for (const arm of arms)
       box(0, -0.65, 0.27, 0.14, 0.16, brute ? 0.7 : 1.05, light, arm)
   }
@@ -157,14 +336,17 @@ function makeEnemy(type, x, z, wave) {
   body.traverse((obj) => {
     if (obj.isMesh) surfaces.push([obj, obj.material])
   })
-  const hp = (brute ? 185 : archer ? 68 : 55) * (1 + 0.16 * (wave - 1))
+  const hp = boss
+    ? 520 * (1 + 0.18 * (wave - 5))
+    : (brute ? 185 : archer ? 68 : 55) * (1 + 0.16 * (wave - 1))
   const label = document.createElement('div')
   label.className = 'foe'
   $('enemyBars').append(label)
-  const tell = halo(x, y + 0.04, z, ember)
+  const tell = halo(x, y + 0.04, z, boss ? flame : ember)
   tell.visible = false
   return {
     type,
+    boss,
     root,
     arms,
     scale,
@@ -172,7 +354,7 @@ function makeEnemy(type, x, z, wave) {
     max: Math.ceil(hp),
     tell,
     label,
-    cool: 1.65,
+    cool: boss ? 1.4 : 1.65,
     tier,
     body,
     eyes,
@@ -223,11 +405,24 @@ export class CombatSystem {
     this.p.attack = null
     this.p.draw = 0
     this.p.recoil = 0
+    this.p.inCombat = active
+    this.p.guarding = false
+    this.p.parryFlash = 0
+    this.p.riposte = false
     this.flow = 100
     this.freeze = 0
     this.chain = 0
     this.crit = 0
     this.refill = 0
+    this.guardTime = 0
+    this.parryWindow = 0
+    this.parryCool = 0
+    this.comboStep = 0
+    this.comboWindow = 0
+    this.hitMark = 0
+    this.hitKind = ''
+    this.damageAngle = null
+    this.damageAge = 0
     this.fx = []
     this.fallen = []
     this.popups = []
@@ -237,6 +432,9 @@ export class CombatSystem {
     this.select(1)
     for (const o of this.dots) o.visible = false
     $('combat').hidden = $('inventory').hidden = $('hunt').hidden = !active
+    $('sense').hidden = !active
+    $('bossBar').hidden = true
+    $('hitmark').className = ''
     $('damage').style.opacity = 0
     $('charge').hidden = true
     if (!active) return
@@ -324,11 +522,19 @@ export class CombatSystem {
     if (this.wave >= 2) this.enemies.push(makeEnemy('Golem', 0, -13, this.wave))
     if (this.wave >= 3)
       this.enemies.push(makeEnemy('Sentinel', -9, -5, this.wave))
+    if (this.wave % 5 === 0) {
+      this.enemies.push(makeEnemy('Golem', 0, -16, this.wave, true))
+      sound('boss')
+      this.game.message(
+        'Wave ' + this.wave + ' · Imperator Champion enters the Colosseum!',
+      )
+      return
+    }
     this.game.message(
       'Wave ' +
         this.wave +
         ' · ' +
-        (this.wave === 1 ? 'E to collect gear' : 'Clear the ruins'),
+        (this.wave === 1 ? 'E to collect gear · Q/F to Parry' : 'Clear the Colosseum'),
     )
   }
   drop(name, x, z, y = support(x, z), rank = 1) {
@@ -441,6 +647,43 @@ export class CombatSystem {
     this.charge = 0
     delete this.p.keys.rmb
   }
+  parry() {
+    if (!this.live || this.game.done || this.parryCool > 0 || this.guardTime > 0)
+      return false
+    this.guardTime = 0.45
+    this.parryWindow = 0.22
+    this.parryCool = 0.85
+    this.p.guarding = true
+    this.drawing = this.p.aim = false
+    this.p.draw = 0
+    this.charge = 0
+    sound('guard')
+    return true
+  }
+  snapshot() {
+    const p = this.p
+    return {
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      yaw: p.yaw,
+      face: p.face,
+      vx: p.vx,
+      vy: p.vy,
+      vz: p.vz,
+      action: p.action,
+      weapon: p.weapon,
+      draw: p.draw,
+      guarding: !!p.guarding,
+      parryFlash: p.parryFlash || 0,
+      attack: p.attack ? { ...p.attack } : null,
+      armor: { ...p.armor },
+      hp: this.hp,
+      flow: Math.round(this.flow),
+      wave: this.wave,
+      score: this.score,
+    }
+  }
   pointer(button, down) {
     const slot = this.slot
     if (!this.live || slot === 1 || this.game.done) return
@@ -470,12 +713,19 @@ export class CombatSystem {
       return
     }
     if (button === 0 && slot !== 2 && down) {
-      p.attack = attack(
+      const maxSteps = slot === 4 ? 3 : 2
+      const step = this.comboWindow > 0 ? (this.comboStep + 1) % maxSteps : 0
+      this.comboStep = step
+      this.comboWindow = 1.15
+      const a = attack(
         slot === 3 ? 'thrust' : 'slash',
         0.11,
         0.082,
         slot === 3 ? 0.24 : 0.15,
       )
+      a.step = step
+      a.finisher = step === maxSteps - 1
+      p.attack = a
       return
     }
     if (button === 2 && down) {
@@ -488,11 +738,17 @@ export class CombatSystem {
           dz = -cos(p.yaw)
         let length = 0
         for (let i = 1; i <= 60; i++) {
+          const nx = p.x + i * 0.1 * dx,
+            nz = p.z + i * 0.1 * dz
           if (
+            abs(nx) > 17.5 ||
+            nz < -23.5 ||
+            nz > 11.5 ||
             terrain.some(
               (b) =>
                 b.y > p.y + 0.01 &&
-                inside(b, p.x + i * 0.1 * dx, p.z + i * 0.1 * dz, 0.2),
+                b.y - (b.h ?? 12) < p.y + 1.85 &&
+                inside(b, nx, nz, 0.24),
             )
           )
             break
@@ -554,15 +810,16 @@ export class CombatSystem {
   melee(kind) {
     const dir = cam.getWorldDirection(new V()),
       origin = position(this.p),
-      blade = kind === 'slash'
-    sound(kind)
+      blade = kind === 'slash',
+      finisher = !!this.p.attack?.finisher
+    sound(finisher ? 'finisher' : kind)
     for (const e of this.enemies) {
       const d = e.root.position
         .clone()
         .add(new V(0, e.scale, 0))
         .sub(origin)
       if (
-        d.length() > (blade ? 2.95 : 3.8) ||
+        d.length() > (blade ? (finisher ? 3.25 : 2.95) : finisher ? 4.1 : 3.8) ||
         d.clone().normalize().dot(dir) < (blade ? 0.24 : 0.52)
       )
         continue
@@ -572,8 +829,12 @@ export class CombatSystem {
         if (solid(q.x, q.y, q.z)) clear = false
       }
       if (clear) {
-        this.strike(e, (blade ? 37 : 52) * power(this.ranks[this.slot]), dir, 6)
-        this.freeze = 0.045
+        const dmg =
+          (blade ? 37 : 52) *
+          (finisher ? 1.22 : 1) *
+          power(this.ranks[this.slot])
+        this.strike(e, dmg, dir, finisher ? 8.5 : 6)
+        this.freeze = finisher ? 0.062 : 0.045
       }
     }
   }
@@ -688,10 +949,17 @@ export class CombatSystem {
     if (e.hp <= 0) return
     const crit = this.crit > 0 || Math.random() < chance
     this.crit = 0
+    this.p.riposte = false
     const amount = Math.round(damage * (crit ? 1.8 : 1))
     e.hp = max(0, e.hp - amount)
     e.flash = 0.1
     e.hop = 0.28
+    this.hitMark = 0.18
+    this.hitKind = crit ? 'crit' : 'hit'
+    this.p.camKick = {
+      x: (Math.random() - 0.5) * (crit ? 0.9 : 0.45),
+      y: crit ? 0.75 : 0.35,
+    }
     for (const [obj] of e.surfaces) obj.material = flashMat
     e.knock.copy(dir).normalize().multiplyScalar(force)
     const point = e.root.position.clone().add(new V(0, e.scale * 1.38, 0))
@@ -704,14 +972,24 @@ export class CombatSystem {
     sound(crit ? 'crit' : 'hit')
     if (!e.hp) {
       const { x, z } = e.root.position
-      this.score += e.type === 'Golem' ? 350 : e.type === 'Sentinel' ? 180 : 100
+      this.score += e.boss
+        ? 800
+        : e.type === 'Golem'
+          ? 350
+          : e.type === 'Sentinel'
+            ? 180
+            : 100
       this.kills++
-      const reward = (e.tier.advanced ? 7 : 3) + (e.type === 'Golem' ? 4 : 0)
+      const reward = e.boss
+        ? 40
+        : (e.tier.advanced ? 7 : 3) + (e.type === 'Golem' ? 4 : 0)
       profiles.addEssence(reward)
-      const rank = min(
-        5,
-        1 + Math.floor((this.wave - 1) / 3) + (Math.random() < 0.24 ? 1 : 0),
-      )
+      const rank = e.boss
+        ? 5
+        : min(
+            5,
+            1 + Math.floor((this.wave - 1) / 3) + (Math.random() < 0.24 ? 1 : 0),
+          )
       this.drop(
         ['Tonic', 'Bow', 'Ward', 'Spear', 'Blade'][this.kills % 5],
         x,
@@ -721,7 +999,12 @@ export class CombatSystem {
       )
       if (rank >= 3) sound('loot')
       this.game.message(
-        '+' + reward + ' Essence · ' + rarities[rank - 1] + ' drop',
+        (e.boss ? 'Imperator defeated · ' : '') +
+          '+' +
+          reward +
+          ' Essence · ' +
+          rarities[rank - 1] +
+          ' drop',
       )
       dynamic.remove(e.tell)
       e.label.remove()
@@ -730,20 +1013,71 @@ export class CombatSystem {
       this.record()
     }
   }
-  hurt(amount, dir) {
-    if (this.invuln > 0 || this.guard > 0 || this.game.done) return
-    this.hp = max(0, this.hp - Math.ceil(amount * (1 - this.defense / 100)))
+  triggerParry(attacker, dir) {
+    this.parryWindow = 0
+    this.guardTime = 0.15
+    this.parryCool = 0.25
+    this.p.parryFlash = 0.28
+    this.p.riposte = true
+    this.invuln = 0.45
+    this.flow = min(100, this.flow + 25)
+    this.crit = max(this.crit, 2.5)
+    this.freeze = 0.075
+    this.hitMark = 0.26
+    this.hitKind = 'parry'
+    this.p.camKick = { x: 0.55, y: 1.0 }
+    sound('parry')
+    this.burst(
+      position(this.p),
+      new V(-(dir?.x || 0), 0.4, -(dir?.z || 0)),
+      0xffdf6b,
+      14,
+    )
+    if (attacker && attacker.hp > 0) {
+      attacker.stun = 1.8
+      attacker.attack = null
+      attacker.knock
+        .set(-(dir?.x || 0), 0, -(dir?.z || 0))
+        .normalize()
+        .multiplyScalar(7)
+    }
+    this.game.message('PERFECT PARRY · Riposte ready!')
+  }
+  hurt(amount, dir, attacker = null) {
+    if (this.invuln > 0 || this.guard > 0 || this.game.done) return false
+    if (this.parryWindow > 0 && (dir?.x || dir?.z || attacker)) {
+      this.triggerParry(attacker, dir)
+      return 'parry'
+    }
+    let scale = 1
+    if (this.guardTime > 0 && this.flow >= 15 && (dir?.x || dir?.z || attacker)) {
+      this.flow -= 15
+      scale = 0.5
+      sound('guard')
+      this.burst(position(this.p), new V(0, 1, 0), 0x7dfcff, 6)
+      this.game.message('Guarded · 50% damage reduced')
+    }
+    this.hp = max(
+      0,
+      this.hp - Math.ceil(amount * scale * (1 - this.defense / 100)),
+    )
     this.invuln = 0.66
-    this.flash = 0.44
-    this.p.vx += dir.x * 6
-    this.p.vz += dir.z * 6
-    this.p.vy = max(this.p.vy, 2.8)
+    this.flash = 0.44 * scale
+    if (dir?.x || dir?.z) {
+      this.damageAngle = Math.atan2(-dir.x, -dir.z)
+      this.damageAge = 0.85
+    }
+    this.p.camKick = { x: (dir?.x || 0) * 1.1, y: -1.1 * scale }
+    this.p.vx += dir.x * 6 * scale
+    this.p.vz += dir.z * 6 * scale
+    this.p.vy = max(this.p.vy, 2.8 * scale)
     this.p.carry = 0.25
     if (!this.hp) {
       this.game.done = true
       this.record()
       this.game.menu('defeat')
     }
+    return true
   }
   enemy(e, dt) {
     const pos = e.root.position,
@@ -824,7 +1158,7 @@ export class CombatSystem {
           height > -1.7 &&
           p.action !== 'Vault'
         )
-          this.hurt(19, d)
+          this.hurt(19, d, e)
       }
       if (a.phase === 'done') {
         e.attack = null
@@ -921,6 +1255,15 @@ export class CombatSystem {
     this.effects(dt)
     this.chain = max(0, this.chain - dt)
     this.crit = max(0, this.crit - dt)
+    if (this.crit <= 0) p.riposte = false
+    this.guardTime = max(0, this.guardTime - dt)
+    this.parryWindow = max(0, this.parryWindow - dt)
+    this.parryCool = max(0, this.parryCool - dt)
+    p.guarding = this.guardTime > 0
+    p.parryFlash = max(0, (p.parryFlash || 0) - dt)
+    this.comboWindow = max(0, this.comboWindow - dt)
+    this.hitMark = max(0, this.hitMark - dt)
+    this.damageAge = max(0, this.damageAge - dt)
     this.flow = min(100, this.flow + dt * (this.chain > 0 ? 12 : 5))
     p.surge = max(0, p.surge - dt)
     p.recoil = max(0, p.recoil - dt)
@@ -952,9 +1295,20 @@ export class CombatSystem {
       s.shape.lookAt(s.position.clone().add(s.velocity))
       const { x, y, z } = s.position
       if (s.enemy) {
-        if (hypot(p.x - x, p.z - z) < 0.55 && y >= p.y && y < p.y + 1.95) {
-          this.hurt(16, s.velocity.clone().normalize())
-          s.life = 0
+        if (hypot(p.x - x, p.z - z) < 0.65 && y >= p.y && y < p.y + 1.95) {
+          const hitDir = s.velocity.clone().normalize()
+          const res = this.hurt(16, hitDir)
+          if (res === 'parry') {
+            // Reflect Sentinel arcane orb straight back as a high-damage player projectile!
+            s.enemy = false
+            s.velocity.multiplyScalar(-2.4)
+            s.damage = 75
+            s.chance = 1
+            s.life = 4
+            s.shape.material = glow
+          } else {
+            s.life = 0
+          }
         }
       } else
         for (const e of this.enemies) {
@@ -1043,6 +1397,62 @@ export class CombatSystem {
       l.root.rotation.y = this.time * 2
       l.root.children[0].position.y = 0.77 + 0.14 * sin(this.time * 3)
     }
+    for (let i = 0; i < torches.length; i++) {
+      const f = torches[i]
+      f.rotation.y = this.time * 2.6 + i
+      const pulse = 0.88 + 0.24 * sin(this.time * 9 + i * 1.7)
+      f.scale.set(0.68 * pulse, 1.32 * pulse, 0.68 * pulse)
+    }
+    // Battle Senses: compute directional threat intensities (front/right/back/left)
+    const sense = [0, 0, 0, 0]
+    const addBearing = (worldAngle, strength) => {
+      // Relative to player facing (-sin(yaw), -cos(yaw))
+      let rel = Math.atan2(
+        sin(worldAngle - this.p.yaw),
+        cos(worldAngle - this.p.yaw),
+      )
+      // rel = 0 means directly in front; +PI/2 left, -PI/2 right, ±PI behind
+      const a = -rel
+      if (abs(a) < PI * 0.35) sense[0] = max(sense[0], strength)
+      else if (a >= PI * 0.35 && a <= PI * 0.65) sense[1] = max(sense[1], strength)
+      else if (a <= -PI * 0.35 && a >= -PI * 0.65) sense[3] = max(sense[3], strength)
+      else sense[2] = max(sense[2], strength)
+    }
+    for (const e of this.enemies) {
+      if (e.hp > 0 && e.attack?.phase === 'anticipation') {
+        const ang = Math.atan2(
+          this.p.x - e.root.position.x,
+          this.p.z - e.root.position.z,
+        )
+        addBearing(ang, 0.45 + e.attack.progress * 0.55)
+      }
+    }
+    for (const s of this.shots) {
+      if (!s.enemy) continue
+      const dx = s.position.x - this.p.x,
+        dz = s.position.z - this.p.z
+      if (hypot(dx, dz) < 18) addBearing(Math.atan2(-dx, -dz), 0.85)
+    }
+    if (this.damageAge > 0 && this.damageAngle != null)
+      addBearing(this.damageAngle, min(1, this.damageAge * 1.4))
+    const dirs = ['senseN', 'senseE', 'senseS', 'senseW']
+    for (let i = 0; i < 4; i++) $(dirs[i]).style.opacity = sense[i].toFixed(2)
+    const hm = $('hitmark')
+    hm.className = this.hitMark > 0 ? 'on ' + this.hitKind : ''
+    const boss = this.enemies.find((e) => e.boss && e.hp > 0)
+    const bossEl = $('bossBar')
+    bossEl.hidden = !boss
+    if (boss) {
+      const cue =
+        boss.stun > 0
+          ? ' · STAGGERED'
+          : boss.attack?.phase === 'anticipation'
+            ? ' · SLAM INCOMING (JUMP OR PARRY)'
+            : ''
+      $('bossName').textContent =
+        boss.tier.title + ' · ' + boss.hp + ' / ' + boss.max + cue
+      $('bossFill').style.width = max(0, (boss.hp / boss.max) * 100) + '%'
+    }
     for (const e of this.enemies) {
       const point = e.root.position.clone()
       point.y += 2.2 * e.scale
@@ -1081,10 +1491,18 @@ export class CombatSystem {
       weapon = gear[selected]
     $('ability').textContent =
       weapon && this.bag[this.slot]
-        ? display(selected) + ' · ' + weapon.flow + ' Flow'
+        ? display(selected) +
+          ' · ' +
+          weapon.flow +
+          ' Flow' +
+          (this.parryCool > 0
+            ? ' · Parry ' + this.parryCool.toFixed(1) + 's'
+            : ' · Q/F Parry')
         : this.refill > 0 && this.slot === 3
           ? 'Recharging · ' + this.refill.toFixed(1) + ' s'
-          : ''
+          : this.parryCool > 0
+            ? 'Parry ' + this.parryCool.toFixed(1) + 's'
+            : 'Q/F · Buckler Parry'
     $('flow').value = this.flow
     $('gear').textContent =
       'Flow ' +

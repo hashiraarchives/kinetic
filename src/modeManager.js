@@ -16,6 +16,8 @@ import {
 import { courtyard, hub, portals, animateHub } from './hub.js'
 import { Player, inside } from './physics.js'
 import { Builder, items } from './building.js'
+import { GhostSystem } from './ghost.js'
+import { settings } from './settings.js'
 const hudVec = new T.Vector3()
 drills.push([
   'Inversion flow',
@@ -34,6 +36,8 @@ export class Game {
   constructor() {
     this.combat = new CombatSystem(this)
     this.rooftop = new HubActivities(this)
+    this.ghost = new GhostSystem()
+    settings.apply(this)
     this.switch('Hub')
   }
   message(str) {
@@ -71,6 +75,8 @@ export class Game {
             : this.builder.blocks
     this.builder.select(1)
     if (!this.adventure) this.select(1)
+    if (this.play && !custom) this.ghost.start('summit')
+    else this.ghost.stop()
     this.time = this.next = 0
     this.running = this.done = false
     this.balanced = false
@@ -139,6 +145,17 @@ export class Game {
         this.gates.length === 1 ? 'Start gate placed' : 'Finish gate placed',
       )
   }
+  undoRedo(redo = false) {
+    if (!this.creative) return
+    const info = redo ? this.builder.redo() : this.builder.undo()
+    this.blocks = this.builder.blocks
+    this.gates = this.builder.gates
+    if (!this.blocks.includes(this.checkpoint) && this.checkpoint.kind)
+      this.checkpoint = { x: 0, y: 0, z: 0 }
+    if (this.player.edge && !this.blocks.includes(this.player.edge))
+      this.player.action = ''
+    this.message(info)
+  }
   advance() {
     if (this.training && this.done)
       this.switch('Training', (this.lesson + 1) % drills.length)
@@ -182,10 +199,15 @@ export class Game {
     if (e !== 'land') return
     if (this.play && !this.custom && b === route[this.next]) {
       audio.chime(this.next === route.length - 1 ? 'finish' : 'checkpoint')
+      const delta = this.ghost.checkpoint(this.next, this.time)
+      const dStr = this.ghost.formatDelta(delta)
       this.checkpoint = b
       this.next++
       if (this.next === route.length) this.finish()
-      else this.message('Checkpoint ' + this.next + ' / 5')
+      else
+        this.message(
+          'Checkpoint ' + this.next + ' / 5' + (dStr ? ' · ' + dStr : ''),
+        )
     }
     if (
       (this.creative || this.custom) &&
@@ -213,10 +235,17 @@ export class Game {
   finish() {
     this.running = false
     this.done = true
+    const prevBest = this.custom ? 0 : profiles.current.stats.best
     this.best = profiles.best(
       this.time,
       this.custom ? this.builder.serialize() : null,
     )
+    if (!this.custom) {
+      this.lastDelta = this.ghost.finish(
+        this.time,
+        !prevBest || this.time <= prevBest,
+      )
+    } else this.lastDelta = null
     this.menu('finish')
   }
   step(dt) {
@@ -241,6 +270,7 @@ export class Game {
           p.y < 3.8
         ) {
           this.rooftop.race.cancel()
+          this.ghost.stop()
           if (name === 'Wardrobe') {
             this.checkpoint = { x: 0, y: 0, z: 2 }
             p.z = -8.3
@@ -255,7 +285,10 @@ export class Game {
     }
     if (this.play && !this.done) {
       if (p.speed > 0.1 || p.vy > 0) this.running = true
-      if (this.running) this.time += dt
+      if (this.running) {
+        this.time += dt
+        if (!this.custom) this.ghost.record(this.time, p, dt)
+      }
       if (this.running && !this.manualControls) this.controls.hidden = true
       if (this.custom) {
         const end = this.gates[1]
