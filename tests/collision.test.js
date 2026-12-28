@@ -104,3 +104,42 @@ test('cannot uncrouch into a low overhead block or shimmy into a neighboring wal
     assertOutside(p2, wall, 0.215, 'Shimmy penetrated perpendicular wall')
   }
 })
+
+test('narrow slit pinch escape prevents phasing into middle cube, and oriented shoulders respect facing', () => {
+  // Simulate an artificially narrow 0.37 m slit (e.g. from Creative mode)
+  const cubes = [0, 1, 2].map((j) => ({
+    x: 5.3 + j * 1.97,
+    y: 0.55 + j * 0.56,
+    z: 1,
+    w: 1.6,
+    d: 2,
+    h: 0.55 + j * 0.56,
+  }))
+  const blocks = [floor, ...cubes]
+  const p = new Player(() => {})
+  p.spawn({ x: 6.285, y: 2, z: 1, yaw: 0 })
+  for (let i = 0; i < 120; i++) {
+    p.step(1 / 120, blocks)
+    for (const c of cubes) assertOutside(p, c, 0.21, 'Pinch slit phased into cube')
+  }
+  assert.equal(p.y, cubes[0].y, 'Should settle cleanly onto lower rim instead of pinching')
+
+  // Verify oriented shoulder width: 0.95 m walkway between Hub starter cubes lets player walk straight through
+  const hubCubes = [0, 1, 2].map((j) => ({
+    x: 5.3 + j * 2.55,
+    y: 0.55 + j * 0.56,
+    z: 1,
+    w: 1.6,
+    d: 2,
+    h: 0.55 + j * 0.56,
+  }))
+  const pWalk = new Player(() => {})
+  pWalk.spawn({ x: 6.575, y: 0, z: -1, yaw: Math.PI }) // facing +Z straight into gap between cube 0 and 1
+  pWalk.keys.KeyW = true
+  for (let i = 0; i < 180; i++) {
+    pWalk.step(1 / 120, [floor, ...hubCubes])
+    for (const c of hubCubes)
+      assertOutside(pWalk, c, 0.215, 'Walking between Hub starter cubes phased into block')
+  }
+  assert(pWalk.z > 2.5, 'Player should walk cleanly through the gap between Hub starter cubes')
+})

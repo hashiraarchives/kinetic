@@ -18,14 +18,14 @@ export const portals = [
   ['Adventure', 9.55, 0xff5273],
 ]
 export const hub = group(),
-  courtyard = [{ x: 0, y: 0, z: -3, w: 68, d: 62 }]
+  courtyard = [{ x: 0, y: 0, z: 0, w: 106, d: 96 }]
 const particles = []
 const pavement = tile.clone()
 pavement.map = tile.map.clone()
 pavement.map.wrapS = pavement.map.wrapT = T.RepeatWrapping
-pavement.map.repeat.set(34, 31)
-box(0, -0.22, -3, 68, 0.44, 62, pavement, hub)
-box(0, -4.2, -2, 67.8, 7.6, 61.8, dark, hub)
+pavement.map.repeat.set(53, 48)
+box(0, -0.22, 0, 106, 0.44, 96, pavement, hub)
+box(0, -4.2, 0, 105.8, 7.6, 95.8, dark, hub)
 for (const [name, x, color] of portals) {
   const z = -9.5,
     g = group(x, 0, z, hub),
@@ -199,12 +199,13 @@ for (let s of [-1, 1]) {
       )
   }
   for (let j = 0; j < 3; j++) {
-    let x = s * (5.3 + j * 1.97),
+    // Generous 0.95 m spacing between cubes so players can walk freely between or jump across without pinching
+    let x = s * (5.3 + j * 2.55),
       y = 0.55 + j * 0.56,
       z = 1
-    courtyard.push({ x, y, z, w: 1.6, d: 2, kind: 4 })
+    courtyard.push({ x, y, z, w: 1.6, d: 2, h: y, kind: 4 })
     box(x, y / 2, z, 1.6, y, 2, dark, hub)
-    box(x, y, z, 1.62, 0.06, 2, orange, hub)
+    box(x, y - 0.015, z, 1.62, 0.04, 2.02, orange, hub)
   }
   courtyard.push({ x: s * 5.3, y: 1, z: -5, w: 3, d: 0.14, kind: 3, h: 1 })
   box(s * 5.3, 0.95, -5, 3, 0.1, 0.14, orange, hub)

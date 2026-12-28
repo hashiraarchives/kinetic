@@ -17,12 +17,47 @@ function faceAt(p, b) {
     nz = ax > az ? 0 : Math.sign(dz)
   return { nx, nz, gap: max(ax, az), toward: nx * sin(p.yaw) + nz * cos(p.yaw) }
 }
+// Anatomical multi-zone horizontal extents aligned to player facing (feet, oriented shoulders/chest, head).
+export function bodyExtents(b, y, head, face) {
+  const bot = bottom(b)
+  if (y >= b.y - 0.001 || y + head <= bot + 0.001) return null
+  let rx = 0,
+    rz = 0
+  // Lower legs / feet zone [0, 0.84]
+  const legTop = y + min(0.84, head)
+  if (y < b.y - 0.001 && legTop > bot + 0.001) {
+    rx = max(rx, 0.22)
+    rz = max(rz, 0.22)
+  }
+  // Torso / shoulders zone [0.84, 1.48] — oriented ellipse (0.30 m shoulder width, 0.22 m chest depth)
+  if (head > 0.84) {
+    const torsoBot = y + 0.84,
+      torsoTop = y + min(1.48, head)
+    if (torsoBot < b.y - 0.001 && torsoTop > bot + 0.001) {
+      const sw = 0.3,
+        cd = 0.22,
+        c = cos(face),
+        s = sin(face)
+      rx = max(rx, hypot(sw * c, cd * s))
+      rz = max(rz, hypot(sw * s, cd * c))
+    }
+  }
+  // Head zone [1.48, head]
+  if (head > 1.48) {
+    const headBot = y + 1.48
+    if (headBot < b.y - 0.001 && y + head > bot + 0.001) {
+      rx = max(rx, 0.19)
+      rz = max(rz, 0.19)
+    }
+  }
+  return rx > 0 ? { rx, rz } : null
+}
 export class Player {
   keys = {}
   weight = 0
   sensitivity = 1
   invertY = false
-  baseFov = 62
+  baseFov = 80
   constructor(events) {
     this.event = events
     this.spawn({ x: 0, y: 0, z: 0 })
@@ -514,11 +549,11 @@ export class Player {
   integrate(dt, blocks) {
     const last = this.floor,
       prev = this.y,
-      R = 0.22
+      face = this.face ?? this.yaw
     let crouch = !!(this.keys.KeyC && last)
     if (!crouch && last) {
       for (const b of blocks) {
-        if (b.h <= 0.16 || !inside(b, this.x, this.z, R - 0.02)) continue
+        if (b.h <= 0.16 || !inside(b, this.x, this.z, 0.19)) continue
         const bot = bottom(b)
         if (bot >= prev + 1.3 && bot < prev + 1.86) {
           crouch = true
@@ -526,27 +561,28 @@ export class Player {
         }
       }
     }
-    const head = crouch ? 1.35 : 1.86
+    const head =
+      this.action === 'Roll' ? 1.18 : crouch ? 1.35 : 1.86
     let x = this.x + this.vx * dt,
       z = this.z + this.vz * dt,
       y = prev + this.vy * dt
     this.floor = null
-    // Axis-separated horizontal resolution with clamping (prevents grazing pass-through)
+    // Axis-separated anatomical horizontal resolution (X then Z)
     for (const b of blocks) {
-      if (
-        prev >= b.y - 0.001 ||
-        prev + head <= bottom(b) + 0.001 ||
-        b.h <= 0.16
-      )
-        continue
-      const hx = b.w / 2 + R,
-        hz = b.d / 2 + R
+      if (b.h <= 0.16) continue
+      const ext = bodyExtents(b, prev, head, face)
+      if (!ext) continue
+      const hx = b.w / 2 + ext.rx,
+        hz = b.d / 2 + ext.rz
       if (abs(this.z - b.z) < hz - 0.0005 && abs(x - b.x) < hx) {
         const dx = this.x - b.x
         if (abs(dx) >= hx - 0.002) {
           x = b.x + (dx >= 0 ? hx : -hx)
           this.vx = 0
-        } else if (this.vx !== 0 && Math.sign(this.vx) !== Math.sign(dx || this.vx)) {
+        } else if (
+          this.vx !== 0 &&
+          Math.sign(this.vx) !== Math.sign(dx || this.vx)
+        ) {
           x = this.x
           this.vx = 0
         }
@@ -556,17 +592,20 @@ export class Player {
         if (abs(dz) >= hz - 0.002) {
           z = b.z + (dz >= 0 ? hz : -hz)
           this.vz = 0
-        } else if (this.vz !== 0 && Math.sign(this.vz) !== Math.sign(dz || this.vz)) {
+        } else if (
+          this.vz !== 0 &&
+          Math.sign(this.vz) !== Math.sign(dz || this.vz)
+        ) {
           z = this.z
           this.vz = 0
         }
       }
     }
-    // Vertical resolution (ceiling uses body radius so angled jumps cannot clip underside corners)
+    // Vertical resolution (head-radius ceiling + floor support)
     for (const b of blocks) {
       const bot = bottom(b)
       if (
-        inside(b, x, z, R - 0.02) &&
+        inside(b, x, z, 0.19) &&
         prev + head <= bot + 0.002 &&
         y + head > bot
       ) {
@@ -584,14 +623,20 @@ export class Player {
         }
       }
     }
-    // 2-pass 3D MTV depenetration: guarantees no cube phasing from any angle, corner, or leg graze
-    for (let pass = 0; pass < 2; pass++) {
+    // 3-pass anatomical 3D MTV depenetration with pinch-gap escape
+    // Prevents phasing into cubes from diagonal jumps, leg grazes, or dropping into narrow slits
+    for (let pass = 0; pass < 3; pass++) {
+      let pushPosX = null,
+        pushNegX = null,
+        pushPosZ = null,
+        pushNegZ = null
       for (const b of blocks) {
         if (b.h <= 0.16) continue
+        const ext = bodyExtents(b, y, head, face)
+        if (!ext) continue
         const bot = bottom(b)
-        if (y >= b.y - 0.001 || y + head <= bot + 0.001) continue
-        const hx = b.w / 2 + R,
-          hz = b.d / 2 + R
+        const hx = b.w / 2 + ext.rx,
+          hz = b.d / 2 + ext.rz
         const dx = x - b.x,
           dz = z - b.z
         const penX = hx - abs(dx),
@@ -602,9 +647,9 @@ export class Player {
         if (
           prev >= b.y - 0.06 &&
           this.vy <= 0 &&
-          penTop <= 0.12 &&
+          penTop <= 0.14 &&
           penTop < min(penX, penZ) &&
-          inside(b, x, z, 0.08)
+          inside(b, x, z, 0.14)
         ) {
           y = b.y
           this.floor = b
@@ -624,10 +669,47 @@ export class Player {
           const sx = dx >= 0 ? 1 : -1
           x = b.x + sx * hx
           if (this.vx * sx < 0) this.vx = 0
+          if (sx > 0) pushPosX = b
+          else pushNegX = b
         } else {
           const sz = dz >= 0 ? 1 : -1
           z = b.z + sz * hz
           if (this.vz * sz < 0) this.vz = 0
+          if (sz > 0) pushPosZ = b
+          else pushNegZ = b
+        }
+      }
+      // Pinch detection: squeezed simultaneously from opposite sides (gap narrower than body)
+      if (pushPosX && pushNegX) {
+        const lower = pushPosX.y <= pushNegX.y ? pushPosX : pushNegX
+        const zExt = bodyExtents(lower, y, head, face)?.rz ?? 0.22
+        const penZOut = lower.d / 2 + zExt - abs(z - lower.z)
+        const penUp = lower.y - y
+        if (penUp >= 0 && penUp <= 0.65 && penUp <= penZOut) {
+          y = lower.y
+          this.vy = 0
+          this.floor = lower
+          x = clamp(x, lower.x - lower.w / 2 + 0.02, lower.x + lower.w / 2 - 0.02)
+        } else {
+          const sz = z >= lower.z ? 1 : -1
+          z = lower.z + sz * (lower.d / 2 + zExt + 0.01)
+          if (this.vz * sz < 0) this.vz = 0
+        }
+      }
+      if (pushPosZ && pushNegZ) {
+        const lower = pushPosZ.y <= pushNegZ.y ? pushPosZ : pushNegZ
+        const xExt = bodyExtents(lower, y, head, face)?.rx ?? 0.22
+        const penXOut = lower.w / 2 + xExt - abs(x - lower.x)
+        const penUp = lower.y - y
+        if (penUp >= 0 && penUp <= 0.65 && penUp <= penXOut) {
+          y = lower.y
+          this.vy = 0
+          this.floor = lower
+          z = clamp(z, lower.z - lower.d / 2 + 0.02, lower.z + lower.d / 2 - 0.02)
+        } else {
+          const sx = x >= lower.x ? 1 : -1
+          x = lower.x + sx * (lower.w / 2 + xExt + 0.01)
+          if (this.vx * sx < 0) this.vx = 0
         }
       }
     }

@@ -3,7 +3,7 @@ import * as T from './three.js'
 const $ = (id) => document.getElementById(id),
   canvas = document.querySelector('canvas'),
   scene = new T.Scene(),
-  cam = new T.PerspectiveCamera(62, 1, 0.04, 450),
+  cam = new T.PerspectiveCamera(80, 1, 0.04, 450),
   r = makeRenderer(canvas)
 const V = T.Vector3,
   pi = Math.PI,

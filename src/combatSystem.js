@@ -250,6 +250,113 @@ function walkableSupport(x, z) {
     -6,
   )
 }
+export function enemyRadius(e) {
+  return e.scale * (e.boss ? 0.78 : e.type === 'Golem' ? 0.7 : e.type === 'Sentinel' ? 0.48 : 0.42)
+}
+// Real-life anatomical multi-part combat hitboxes derived from live enemy pose (head, torso, arms, legs).
+export function enemyHitboxes(e) {
+  const pos = e.root.position,
+    s = e.scale,
+    yaw = e.root.rotation.y,
+    sy = e.body.scale.y || 1,
+    by = e.body.position.y || 0,
+    brute = e.type === 'Golem'
+  const cy = cos(yaw),
+    siny = sin(yaw)
+  const worldPt = (lx, ly, lz) =>
+    new V(
+      pos.x + (lx * cy + lz * siny) * s,
+      pos.y + (ly * sy + by) * s,
+      pos.z + (-lx * siny + lz * cy) * s,
+    )
+  const boxes = [
+    { zone: 'head', center: worldPt(0, 1.58, 0), radius: 0.34 * s },
+    { zone: 'torso', center: worldPt(0, 1.02, 0), radius: (brute ? 0.54 : 0.46) * s },
+    { zone: 'legs', center: worldPt(0, 0.36, 0), radius: (brute ? 0.44 : 0.36) * s },
+  ]
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? -1 : 1
+    const ax = e.arms?.[i]?.rotation.x || 0
+    // Arm reaches out from shoulder (0.49*side, 1.34, 0) along rotated forearm (-sin(ax) forward, -cos(ax) down)
+    const reach = 0.46
+    boxes.push({
+      zone: 'arm',
+      center: worldPt(
+        side * (brute ? 0.62 : 0.52),
+        1.34 - cos(ax) * reach,
+        -sin(ax) * reach,
+      ),
+      radius: (brute ? 0.34 : 0.25) * s,
+    })
+  }
+  return boxes
+}
+function segDistSq(a, b, p) {
+  const abx = b.x - a.x,
+    aby = b.y - a.y,
+    abz = b.z - a.z
+  const lenSq = abx * abx + aby * aby + abz * abz
+  const t =
+    lenSq > 1e-8
+      ? min(
+          1,
+          max(0, ((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / lenSq),
+        )
+      : 0
+  const dx = a.x + abx * t - p.x,
+    dy = a.y + aby * t - p.y,
+    dz = a.z + abz * t - p.z
+  return { distSq: dx * dx + dy * dy + dz * dz, t }
+}
+function hitAnatomicalZone(a, b, e, pad = 0) {
+  const zones = enemyHitboxes(e)
+  let best = null
+  for (const z of zones) {
+    const rad = z.radius + pad
+    const { distSq, t } = segDistSq(a, b, z.center)
+    if (distSq <= rad * rad) {
+      // Prioritize clean headshots if within tiny t margin of torso
+      const score = t - (z.zone === 'head' ? 0.04 : 0)
+      if (!best || score < best.score) best = { zone: z.zone, score, t }
+    }
+  }
+  return best?.zone || null
+}
+function enemyWallBlocked(x, y, z, r, h) {
+  if (abs(x) + r > 18 || z - r < -24 || z + r > 12) return true
+  for (const b of terrain) {
+    if (b.y <= y + 0.2) continue
+    const bot = b.y - (b.h ?? 12)
+    if (bot >= y + h) continue
+    if (inside(b, x, z, r)) return true
+  }
+  return false
+}
+function resolveEnemyWalls(e) {
+  const pos = e.root.position,
+    r = enemyRadius(e),
+    h = 1.9 * e.scale
+  // Clamp to Colosseum arena perimeter
+  pos.x = max(-18 + r, min(18 - r, pos.x))
+  pos.z = max(-24 + r, min(12 - r, pos.z))
+  // 2-pass MTV pushout against any plinth/wall taller than enemy floor
+  for (let pass = 0; pass < 2; pass++) {
+    for (const b of terrain) {
+      if (b.y <= pos.y + 0.2) continue
+      const bot = b.y - (b.h ?? 12)
+      if (bot >= pos.y + h) continue
+      const hx = b.w / 2 + r,
+        hz = b.d / 2 + r
+      const dx = pos.x - b.x,
+        dz = pos.z - b.z
+      const penX = hx - abs(dx),
+        penZ = hz - abs(dz)
+      if (penX <= 0 || penZ <= 0) continue
+      if (penX < penZ) pos.x = b.x + (dx >= 0 ? hx : -hx)
+      else pos.z = b.z + (dz >= 0 ? hz : -hz)
+    }
+  }
+}
 const position = (p) => new V(p.x, p.y + 1.25, p.z)
 const names = ['', 'Hands', 'Bow', 'Spear', 'Blade', 'Tonic']
 const bowArc = new T.TorusGeometry(0.29, 0.035, 5, 16, PI)
@@ -362,6 +469,7 @@ function makeEnemy(type, x, z, wave, boss = false) {
     surfaces,
     hop: 0,
     stun: 0,
+    slow: 0,
     attack: null,
     knock: new V(),
     flash: 0,
@@ -811,7 +919,9 @@ export class CombatSystem {
     const dir = cam.getWorldDirection(new V()),
       origin = position(this.p),
       blade = kind === 'slash',
-      finisher = !!this.p.attack?.finisher
+      finisher = !!this.p.attack?.finisher,
+      reach = blade ? (finisher ? 3.25 : 2.95) : finisher ? 4.1 : 3.8
+    const tip = origin.clone().addScaledVector(dir, reach)
     sound(finisher ? 'finisher' : kind)
     for (const e of this.enemies) {
       const d = e.root.position
@@ -819,7 +929,7 @@ export class CombatSystem {
         .add(new V(0, e.scale, 0))
         .sub(origin)
       if (
-        d.length() > (blade ? (finisher ? 3.25 : 2.95) : finisher ? 4.1 : 3.8) ||
+        d.length() > reach + enemyRadius(e) * 0.45 ||
         d.clone().normalize().dot(dir) < (blade ? 0.24 : 0.52)
       )
         continue
@@ -829,11 +939,13 @@ export class CombatSystem {
         if (solid(q.x, q.y, q.z)) clear = false
       }
       if (clear) {
+        const zone =
+          hitAnatomicalZone(origin, tip, e, blade ? 0.34 : 0.22) || 'torso'
         const dmg =
           (blade ? 37 : 52) *
           (finisher ? 1.22 : 1) *
           power(this.ranks[this.slot])
-        this.strike(e, dmg, dir, finisher ? 8.5 : 6)
+        this.strike(e, dmg, dir, finisher ? 8.5 : 6, 0.1, zone)
         this.freeze = finisher ? 0.062 : 0.045
       }
     }
@@ -945,15 +1057,21 @@ export class CombatSystem {
     }
     this.popups = this.popups.filter((n) => n.life > 0)
   }
-  strike(e, damage, dir, force, chance = 0.1) {
+  strike(e, damage, dir, force, chance = 0.1, zone = 'torso') {
     if (e.hp <= 0) return
-    const crit = this.crit > 0 || Math.random() < chance
+    const headshot = zone === 'head'
+    const limb = zone === 'arm' || zone === 'legs'
+    const crit = headshot || this.crit > 0 || Math.random() < chance
     this.crit = 0
     this.p.riposte = false
-    const amount = Math.round(damage * (crit ? 1.8 : 1))
+    const zoneMult = limb && !crit ? 0.78 : 1
+    const amount = Math.round(damage * zoneMult * (crit ? 1.8 : 1))
     e.hp = max(0, e.hp - amount)
     e.flash = 0.1
     e.hop = 0.28
+    if (zone === 'legs') e.slow = 1.4
+    if (zone === 'arm' && e.attack?.phase === 'anticipation')
+      e.attack.age = max(0, e.attack.age - 0.24)
     this.hitMark = 0.18
     this.hitKind = crit ? 'crit' : 'hit'
     this.p.camKick = {
@@ -962,11 +1080,21 @@ export class CombatSystem {
     }
     for (const [obj] of e.surfaces) obj.material = flashMat
     e.knock.copy(dir).normalize().multiplyScalar(force)
-    const point = e.root.position.clone().add(new V(0, e.scale * 1.38, 0))
+    const point = e.root.position.clone().add(
+      new V(0, e.scale * (headshot ? 1.72 : limb ? 0.85 : 1.38), 0),
+    )
     this.burst(point, dir.clone().normalize(), crit ? 0xffc44f : 0xfff3dc, 8)
     const label = document.createElement('div')
     label.className = 'popup' + (crit ? ' crit' : '')
-    label.textContent = crit ? '✧ Crit ' + amount + ' ✧' : String(amount)
+    label.textContent = headshot
+      ? '✧ Headshot Crit ' + amount + ' ✧'
+      : crit
+        ? '✧ Crit ' + amount + ' ✧'
+        : zone === 'legs'
+          ? amount + ' · Hamstrung'
+          : zone === 'arm'
+            ? amount + ' · Arm'
+            : String(amount)
     $('enemyBars').append(label)
     this.popups.push({ label, point, life: 0.76 })
     sound(crit ? 'crit' : 'hit')
@@ -1089,25 +1217,39 @@ export class CombatSystem {
     const heavy = e.type === 'Golem',
       ranged = e.type === 'Sentinel'
     e.root.rotation.y = Math.atan2(d.x, d.z)
+    const eRad = enemyRadius(e),
+      eHeight = 1.9 * e.scale
     const move = (dir, s, canClimb = false) => {
       const x = pos.x + dir.x * s,
         z = pos.z + dir.z * s
       if (canClimb && e.hop <= 0) {
-        const stepH = walkableSupport(x, z)
+        const reach = s + eRad + 0.16
+        const lx = pos.x + dir.x * reach,
+          lz = pos.z + dir.z * reach
+        const stepH = walkableSupport(lx, lz)
         if (
           stepH >= 0 &&
           ((height > 0.35 && stepH > pos.y + 0.2 && stepH <= pos.y + 2) ||
-            (height < -0.35 && stepH < pos.y - 0.2))
+            (height < -0.35 && stepH < pos.y - 0.2)) &&
+          !enemyWallBlocked(lx, stepH, lz, eRad, eHeight)
         ) {
-          pos.x = x
-          pos.z = z
+          pos.x = lx
+          pos.z = lz
           pos.y = stepH
           e.hop = 0.28
           return
         }
       }
-      if (abs(support(x, pos.z) - pos.y) < 0.2) pos.x = x
-      if (abs(support(pos.x, z) - pos.y) < 0.2) pos.z = z
+      if (
+        abs(support(x, pos.z) - pos.y) < 0.2 &&
+        !enemyWallBlocked(x, pos.y, pos.z, eRad, eHeight)
+      )
+        pos.x = x
+      if (
+        abs(support(pos.x, z) - pos.y) < 0.2 &&
+        !enemyWallBlocked(pos.x, pos.y, z, eRad, eHeight)
+      )
+        pos.z = z
     }
     move(e.knock, dt)
     e.knock.multiplyScalar(Math.exp(-5 * dt))
@@ -1115,6 +1257,7 @@ export class CombatSystem {
     e.flash -= dt
     e.hop = max(0, e.hop - dt)
     e.stun = max(0, e.stun - dt)
+    e.slow = max(0, (e.slow || 0) - dt)
     if (e.flash <= 0 && e.flash > -dt * 2)
       for (const [obj, mat] of e.surfaces) obj.material = mat
     if (e.stun > 0) {
@@ -1175,11 +1318,17 @@ export class CombatSystem {
       sound(e.type)
     } else if (!ranged && range > 1.2) {
       const x = pos.x,
-        z = pos.z
-      move(d, dt * (heavy ? 2 : 3.3 + min(1.8, this.wave * 0.24)), !heavy)
+        z = pos.z,
+        slowMult = e.slow > 0 ? 0.58 : 1
+      move(
+        d,
+        dt * (heavy ? 2 : 3.3 + min(1.8, this.wave * 0.24)) * slowMult,
+        !heavy,
+      )
       if (hypot(x - pos.x, z - pos.z) < dt * 0.45)
-        move(new V(-d.z, 0, d.x), dt * 2.9, !heavy)
+        move(new V(-d.z, 0, d.x), dt * 2.9 * slowMult, !heavy)
     }
+    resolveEnemyWalls(e)
     const a = e.attack,
       wind = a?.phase === 'anticipation',
       strike = a?.phase === 'strike'
@@ -1288,7 +1437,59 @@ export class CombatSystem {
     if (this.drawing) p.draw = this.charge = min(1, this.charge + dt * 1.65)
     for (const e of this.enemies) if (e.hp > 0) this.enemy(e, dt)
     this.enemies = this.enemies.filter((e) => e.hp > 0)
+    // Enemy-to-enemy separation & player solid body collision (prevents ghosting through Golems)
+    for (let i = 0; i < this.enemies.length; i++) {
+      const a = this.enemies[i],
+        ra = enemyRadius(a)
+      for (let j = i + 1; j < this.enemies.length; j++) {
+        const b = this.enemies[j],
+          rb = enemyRadius(b)
+        if (abs(a.root.position.y - b.root.position.y) > 1.4) continue
+        const dx = b.root.position.x - a.root.position.x,
+          dz = b.root.position.z - a.root.position.z
+        const dist = hypot(dx, dz),
+          minDist = (ra + rb) * 0.85
+        if (dist > 0.001 && dist < minDist) {
+          const push = (minDist - dist) * 0.5
+          const nx = dx / dist,
+            nz = dz / dist
+          if (a.type !== 'Sentinel') {
+            a.root.position.x -= nx * push
+            a.root.position.z -= nz * push
+            resolveEnemyWalls(a)
+          }
+          if (b.type !== 'Sentinel') {
+            b.root.position.x += nx * push
+            b.root.position.z += nz * push
+            resolveEnemyWalls(b)
+          }
+        }
+      }
+      if (
+        !p.action &&
+        a.attack?.phase !== 'strike' &&
+        abs(p.y - a.root.position.y) < 1.5 * a.scale
+      ) {
+        const dx = p.x - a.root.position.x,
+          dz = p.z - a.root.position.z
+        const dist = hypot(dx, dz),
+          minDist = ra * 0.72 + 0.24
+        if (dist > 0.001 && dist < minDist) {
+          const nx = dx / dist,
+            nz = dz / dist
+          if (a.type === 'Golem') {
+            p.x = a.root.position.x + nx * minDist
+            p.z = a.root.position.z + nz * minDist
+          } else if (a.type !== 'Sentinel') {
+            a.root.position.x = p.x - nx * minDist
+            a.root.position.z = p.z - nz * minDist
+            resolveEnemyWalls(a)
+          }
+        }
+      }
+    }
     for (const s of this.shots) {
+      const prevPos = s.position.clone()
       advance(s, dt)
       s.life -= dt
       s.shape.position.copy(s.position)
@@ -1312,18 +1513,20 @@ export class CombatSystem {
         }
       } else
         for (const e of this.enemies) {
-          const a = e.root.position
-          if (
-            hypot(x - a.x, z - a.z) < 0.61 * e.scale &&
-            y > a.y &&
-            y < a.y + e.scale * 1.92
-          ) {
+          const zone = hitAnatomicalZone(
+            prevPos,
+            s.position,
+            e,
+            s.spear ? 0.14 : 0.09,
+          )
+          if (zone) {
             this.strike(
               e,
               s.damage,
               s.velocity.clone().normalize(),
               s.spear ? 7 : 3,
               s.chance,
+              zone,
             )
             s.life = 0
             break

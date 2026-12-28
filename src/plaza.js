@@ -238,6 +238,130 @@ export function construct(hub, blocks) {
       [12, 17],
     ])
       anchors.push([s * x, 0, z])
+
+  // === EXPANDED HUB WINGS ===
+  const addRail = (rx, rz, rw, rd) => {
+    blocks.push({ x: rx, y: 1, z: rz, w: rw, d: rd, h: 1, kind: 3 })
+    part(rx, 0.94, rz, rw, 0.1, rd, trim)
+    if (rw > rd) {
+      for (const s of [-1, 1])
+        part(rx + s * (rw / 2 - 0.14), 0.46, rz, 0.08, 0.92, 0.08, dark)
+    } else {
+      for (const s of [-1, 1])
+        part(rx, 0.46, rz + s * (rd / 2 - 0.14), 0.08, 0.92, 0.08, dark)
+    }
+  }
+  const addMat = (mx, mz, mw = 4.5, md = 4.5) => {
+    blocks.push({ x: mx, y: 0.14, z: mz, w: mw, d: md, h: 0.14, kind: 7 })
+    part(mx, 0.07, mz, mw, 0.14, md, 0x197d74)
+    for (const s of [-1, 1]) {
+      part(mx, 0.145, mz + s * (md / 2 - 0.08), mw, 0.02, 0.12, mint)
+      part(mx + s * (mw / 2 - 0.08), 0.145, mz, 0.12, 0.02, md, mint)
+    }
+  }
+
+  // 1. East Wing — Wall-Run Canyon, Sky-Bridge & Lookout Belvedere
+  slab(37, 1.2, 10, 4, 4, 1.2)
+  slab(37, 2.4, 4, 4, 4, 2.4)
+  slab(37, 3.6, -2, 4, 4, 3.6)
+  anchors.push([37, 1.2, 10], [37, 2.4, 4], [37, 3.6, -2])
+  for (const [wx, wz, wy] of [
+    [41.5, -8, 7.2],
+    [46.5, -14, 8.4],
+  ]) {
+    blocks.push({ x: wx, y: wy, z: wz, w: 0.5, d: 8, h: wy, kind: 6 })
+    part(wx, wy / 2, wz, 0.5, wy, 8, dark)
+    for (let i = -3; i <= 3; i++)
+      for (const s of [-1, 1])
+        part(
+          wx + s * 0.27,
+          wy * 0.55,
+          wz + i * 0.95,
+          0.04,
+          0.55,
+          0.14,
+          trim,
+        ).rotation.x = s * 0.78
+  }
+  slab(45, 5.4, -2, 6, 6, 5.4, slate)
+  slab(45, 7.2, 8, 5.5, 5.5, 7.2, slate)
+  slab(45, 8.8, 16, 6, 6, 8.8, slate)
+  part(45, 11.2, 16, 0.24, 4.8, 0.24, trim)
+  mesh(new T.OctahedronGeometry(0.65), mint, 45, 13.9, 16, hub, false)
+  label(hub, 'WALL-RUN CANYON', 45, 10.6, 13, 6.2, '#7dfcff')
+  addMat(45, 23, 4.5, 4.5)
+  anchors.push([45, 5.4, -2], [45, 7.2, 8], [45, 8.8, 16], [42, 0, 22])
+
+  // 2. West Wing — Vault Rail Gauntlet, Precision Spire & Sky Sanctuary
+  for (const rz of [14, 8, 2]) addRail(-38.5, rz, 4, 0.16)
+  const spire = [
+    [-44, 1.4, 14],
+    [-47.5, 2.8, 10],
+    [-44, 4.3, 6],
+    [-47.5, 5.8, 2],
+    [-44, 7.3, -2],
+    [-47.5, 8.8, -6],
+  ]
+  for (const [px, py, pz] of spire) {
+    slab(px, py, pz, 2.4, 2.4, py, slate)
+    anchors.push([px, py, pz])
+  }
+  slab(-45, 9.8, -13, 7, 7, 9.8, slate)
+  for (const dx of [-2.8, 2.8])
+    for (const dz of [-2.8, 2.8])
+      part(-45 + dx, 11.6, -13 + dz, 0.35, 3.6, 0.35, stone)
+  slab(-45, 13.7, -13, 7.4, 7.4, 0.6, stone)
+  label(hub, 'SKY SANCTUARY', -45, 12.2, -9.2, 6, '#ffd27d')
+  addMat(-45, -21, 4.5, 4.5)
+  anchors.push([-45, 9.8, -13], [-42, 0, -24], [-38.5, 0, 18])
+
+  // 3. South Wing — Colosseum Sparring Courtyard & Practice Pells
+  arch(0, 27, 10, 8.5)
+  label(hub, 'SPARRING YARD', 0, 7.3, 25.9, 6.2, '#ffcf80', Math.PI)
+  for (const rad of [4.2, 8.6])
+    mesh(
+      new T.TorusGeometry(rad, 0.065, 5, 48),
+      trim,
+      0,
+      0.035,
+      36,
+      hub,
+      false,
+    ).rotation.x = Math.PI / 2
+  for (const s of [-1, 1]) {
+    addRail(s * 7.5, 31, 3.6, 0.16)
+    slab(s * 14.5, 1.2, 29, 4, 3, 1.2, stone)
+    slab(s * 14.5, 2.4, 36, 5, 11, 2.4, slate)
+    anchors.push([s * 14.5, 1.2, 29], [s * 14.5, 2.4, 36])
+  }
+  // 3 Historical Roman Wooden Training Pell Posts
+  for (const px of [-5, 0, 5]) {
+    blocks.push({ x: px, y: 1.9, z: 41.5, w: 0.7, d: 0.7, h: 1.9 })
+    part(px, 0.95, 41.5, 0.42, 1.9, 0.42, 0x6b4530)
+    part(px, 1.35, 41.5, 1.3, 0.18, 0.22, 0x80563c)
+    part(px, 1.35, 41.22, 0.65, 0.65, 0.12, trim)
+    part(px, 0.18, 41.5, 0.9, 0.36, 0.9, slate)
+  }
+  anchors.push([0, 0, 36], [-8, 0, 41], [8, 0, 41])
+
+  // 4. North Horizon Overlook & Twin Triumphal Obelisks
+  slab(0, 2.2, -40, 18, 7, 2.2, stone)
+  for (const s of [-1, 1]) {
+    slab(s * 11.5, 1.1, -40, 4.5, 5, 1.1, slate)
+    post(s * 16.5, 11, -41, 2.2)
+    mesh(
+      new T.ConeGeometry(1.55, 3.2, 4),
+      trim,
+      s * 16.5,
+      12.6,
+      -41,
+      hub,
+      false,
+    )
+    anchors.push([s * 11.5, 1.1, -40], [s * 7, 2.2, -40])
+  }
+  anchors.push([0, 2.2, -40])
+
   batchGroup(hub)
   for (const [name, config] of Object.entries(hubConfig)) {
     const root = (props[name] = group(0, 0, 0, hub))

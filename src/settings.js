@@ -1,9 +1,10 @@
-const STORAGE_KEY = 'kinetic.settings.v1'
+const STORAGE_KEY = 'kinetic.settings.v2'
+const LEGACY_KEY = 'kinetic.settings.v1'
 
 const defaults = {
   sensitivity: 1,
   invertY: false,
-  fov: 62,
+  fov: 80,
   shadows: true,
   ghost: true,
   welcomed: false,
@@ -18,15 +19,23 @@ export class SettingsService {
   }
   load() {
     try {
-      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+      let raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+      let migrated = false
+      if (!raw) {
+        raw = JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null')
+        migrated = !!raw
+      }
       if (!raw || typeof raw !== 'object') return
       if (Number.isFinite(raw.sensitivity))
         this.data.sensitivity = clamp(raw.sensitivity, 0.25, 3)
-      if (Number.isFinite(raw.fov)) this.data.fov = clamp(raw.fov, 55, 90)
+      // Migrate old untouched default 62° up to the new 80° standard FOV
+      if (Number.isFinite(raw.fov) && !(migrated && raw.fov === 62))
+        this.data.fov = clamp(raw.fov, 60, 105)
       if (typeof raw.invertY === 'boolean') this.data.invertY = raw.invertY
       if (typeof raw.shadows === 'boolean') this.data.shadows = raw.shadows
       if (typeof raw.ghost === 'boolean') this.data.ghost = raw.ghost
       if (typeof raw.welcomed === 'boolean') this.data.welcomed = raw.welcomed
+      if (migrated) this.save()
     } catch {}
   }
   save() {
@@ -37,7 +46,7 @@ export class SettingsService {
   set(key, value) {
     if (!Object.hasOwn(defaults, key)) return
     if (key === 'sensitivity') this.data[key] = clamp(Number(value) || 1, 0.25, 3)
-    else if (key === 'fov') this.data[key] = clamp(Number(value) || 62, 55, 90)
+    else if (key === 'fov') this.data[key] = clamp(Number(value) || 80, 60, 105)
     else this.data[key] = !!value
     this.save()
   }
@@ -85,8 +94,8 @@ export function settingsPanel({ el, btn, grid, game, sun, r, menu, resume, panel
   const fovLabel = el('label', 'FIELD OF VIEW · ' + Math.round(d.fov) + '°')
   const fov = el('input', '', fovLabel)
   fov.type = 'range'
-  fov.min = 55
-  fov.max = 90
+  fov.min = 60
+  fov.max = 105
   fov.step = 1
   fov.value = Math.round(d.fov)
   fov.oninput = () => {

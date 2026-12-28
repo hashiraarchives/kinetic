@@ -120,6 +120,7 @@ export function renderView(p, dt, time, first, blocks) {
   studio.visible = false
   fx.visible = true
   blend(p, dt)
+  limbClearance(p, blocks)
   motion(p, dt, time)
   contact.visible = !!p.floor
   contact.position.set(0, 0.033, 0)
@@ -201,6 +202,48 @@ function blend(p, dt) {
       const target = j.rotation[axis],
         s = (state[axis] ??= { value: target, velocity: 0 })
       j.rotation[axis] = spring(s, target, p.action ? 38 : 46, dt)
+    }
+  }
+}
+// Keep swung legs and arms from visually poking into adjacent solid blocks.
+function limbClearance(p, blocks) {
+  if (
+    !blocks?.length ||
+    ['Vault', 'Hanging', 'Climb', 'Pull-up', 'Roll', 'Handstand'].includes(
+      p.action,
+    )
+  )
+    return
+  const f = p.face ?? p.yaw,
+    cf = cos(f),
+    sf = sin(f)
+  let backBlocked = false,
+    leftBlocked = false,
+    rightBlocked = false
+  const blockedAt = (px, py, pz) =>
+    blocks.some(
+      (b) =>
+        !(b.h <= 0.16) &&
+        py < b.y - 0.02 &&
+        py > b.y - (b.h ?? 12) + 0.02 &&
+        abs(px - b.x) < b.w / 2 + 0.08 &&
+        abs(pz - b.z) < b.d / 2 + 0.08,
+    )
+  // Sample behind heels/calves (local +Z) and outside left/right shoulders (local ±X)
+  if (blockedAt(p.x + sf * 0.34, p.y + 0.42, p.z + cf * 0.34))
+    backBlocked = true
+  if (blockedAt(p.x - cf * 0.38, p.y + 1.18, p.z + sf * 0.38))
+    leftBlocked = true
+  if (blockedAt(p.x + cf * 0.38, p.y + 1.18, p.z - sf * 0.38))
+    rightBlocked = true
+  for (const l of limbs) {
+    if (backBlocked) {
+      if (l.thigh.rotation.x < -0.14) l.thigh.rotation.x = -0.14
+      if (l.shin.rotation.x < -0.22 && !p.floor) l.shin.rotation.x = -0.22
+    }
+    if ((l.s < 0 && leftBlocked) || (l.s > 0 && rightBlocked)) {
+      l.arm.rotation.z *= 0.25
+      l.fore.rotation.x = max(l.fore.rotation.x, 0.52)
     }
   }
 }
@@ -289,7 +332,7 @@ function motion(p, dt, time) {
     camShakeY.velocity += p.camKick.y || 0
     p.camKick = null
   }
-  const baseFov = p.baseFov || 62
+  const baseFov = p.baseFov || 80
   cam.fov = spring(
     fov,
     p.aim ? baseFov - 10 : baseFov + clamp((p.speed - 4) * 1.75, 0, 12),
@@ -310,7 +353,7 @@ function motion(p, dt, time) {
   spring(camShakeY, 0, 26, dt)
 }
 import { profiles } from './profileService.js'
-const fov = { value: 62, velocity: 0 }
+const fov = { value: 80, velocity: 0 }
 export function portrait(time) {
   studio.visible = true
   rim.color.set(profiles.current.outfit.accent)

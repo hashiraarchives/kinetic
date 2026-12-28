@@ -235,4 +235,44 @@ test('Creative undo/redo, speedrun ghosts, Buckler parry/reflect, 3-hit combos, 
   assert.equal(typeof JSON.stringify(snap), 'string')
   assert.equal(snap.wave, 5)
   assert.ok('guarding' in snap && 'weapon' in snap && 'hp' in snap)
+
+  // 9. Golem respects full body radius against Colosseum plinths (no shoulder/wall phasing)
+  const { enemyRadius, enemyHitboxes, terrain } = await import('../src/combatSystem.js')
+  g.switch('Adventure')
+  c.nextWave() // Wave 2 includes Golem
+  const golem = c.enemies.find((e) => e.type === 'Golem')
+  assert.ok(golem)
+  golem.root.position.set(2.5, 0, -2)
+  golem.cool = 10
+  p.spawn({ x: 6, y: 1.3, z: -2 }) // player stands on y=1.3 plinth at x=[4.5, 7.5]
+  for (let i = 0; i < 150; i++) c.enemy(golem, 1 / 120)
+  const plinth = terrain.find((b) => b.x === 6 && b.z === -2)
+  const gRad = enemyRadius(golem)
+  assert(
+    golem.root.position.x <= plinth.x - plinth.w / 2 - gRad + 0.02,
+    `Golem phased into plinth wall (x=${golem.root.position.x.toFixed(2)}, max=${(plinth.x - plinth.w / 2 - gRad).toFixed(2)})`,
+  )
+
+  // 10. Anatomical multi-part hitboxes distinguish headshot vs leg shot
+  const boxes = enemyHitboxes(golem)
+  const headBox = boxes.find((b) => b.zone === 'head')
+  const legBox = boxes.find((b) => b.zone === 'legs')
+  assert(headBox && legBox && headBox.center.y > legBox.center.y)
+  c.shots.length = 0
+  golem.hp = golem.max = 500
+  c.projectile({
+    position: legBox.center.clone().add(new T.Vector3(0, 0, 0.25)),
+    velocity: new T.Vector3(0, 0, -24),
+    gravity: 0,
+    damage: 40,
+    chance: 0,
+  })
+  c.step(1 / 120)
+  assert(golem.slow > 1, 'Leg hit should hamstring/slow the enemy')
+
+  // 11. Expanded Hub has 90+ validated anchors & default FOV is 80
+  const { anchors } = await import('../src/plaza.js')
+  assert(anchors.length >= 90, `Expected >=90 expanded Hub anchors, got ${anchors.length}`)
+  const freshSettings = new SettingsService()
+  assert.equal(freshSettings.data.fov, 80)
 })
