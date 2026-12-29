@@ -30,6 +30,12 @@
     <div class="topright">
       <button
         class="glass"
+        id="social"
+        title="Multiplayer room, PVP & Co-op · P opens Social"
+      >
+        <i class="dot"></i><span id="online">1</span> <kbd>P</kbd></button
+      ><button
+        class="glass"
         id="profile"
         title="Player profile · U opens wardrobe"
       >
@@ -44,6 +50,7 @@
   </header>
   <div id="damage"></div>
   <div id="enemyBars"></div>
+  <div id="remoteTags"></div>
   <div id="bossBar" class="glass" hidden>
     <div id="bossName"></div>
     <div class="bossTrack"><i id="bossFill"></i></div>
@@ -77,6 +84,19 @@
   <div id="cross"></div>
   <div id="balance" hidden><i id="needle"></i></div>
   <div id="cue" class="glass" hidden></div>
+  <section id="chatWrap" class="idle">
+    <div id="chatLog"></div>
+    <div id="chatEmotes" hidden></div>
+    <form id="chatForm" hidden>
+      <input
+        id="chatInput"
+        type="text"
+        maxlength="140"
+        autocomplete="off"
+        placeholder="Chat to room… (Enter to send, /help for commands, Esc to close)"
+      />
+    </form>
+  </section>
   <footer>
     <div class="glass speed">
       <div><b id="speed">0.0</b> m/s <strong id="state">Grounded</strong></div>

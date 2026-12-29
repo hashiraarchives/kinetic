@@ -24,6 +24,8 @@ import {
 } from './world.js'
 import { inside } from './physics.js'
 import { profiles } from './profileService.js'
+import { net } from './netService.js'
+import { remoteHitboxes, getRemoteAvatarPos } from './remoteAvatars.js'
 const { hypot, sin, cos, abs, min, max, PI } = Math,
   V = T.Vector3
 export const arena = group()
@@ -308,19 +310,20 @@ function segDistSq(a, b, p) {
     dz = a.z + abz * t - p.z
   return { distSq: dx * dx + dy * dy + dz * dz, t }
 }
-function hitAnatomicalZone(a, b, e, pad = 0) {
-  const zones = enemyHitboxes(e)
+function hitBoxesSegment(a, b, zones, pad = 0) {
   let best = null
   for (const z of zones) {
     const rad = z.radius + pad
     const { distSq, t } = segDistSq(a, b, z.center)
     if (distSq <= rad * rad) {
-      // Prioritize clean headshots if within tiny t margin of torso
       const score = t - (z.zone === 'head' ? 0.04 : 0)
       if (!best || score < best.score) best = { zone: z.zone, score, t }
     }
   }
   return best?.zone || null
+}
+function hitAnatomicalZone(a, b, e, pad = 0) {
+  return hitBoxesSegment(a, b, enemyHitboxes(e), pad)
 }
 function enemyWallBlocked(x, y, z, r, h) {
   if (abs(x) + r > 18 || z - r < -24 || z + r > 12) return true
@@ -493,6 +496,81 @@ export class CombatSystem {
       o.scale.setScalar(0.045)
       o.visible = false
       return o
+    })
+    net.on('pvpHit', (m) => this.onPvpHit(m))
+    net.on('pvpParry', (m) => this.onPvpParry(m))
+    net.on('pveDmg', (m) => this.onPveDamage(m))
+  }
+  onPvpHit(m) {
+    if (!net.pvp || !this.live || this.game.done) return
+    const res = this.hurt(m.dmg || 20, { x: m.dx || 0, z: m.dz || 0 })
+    if (res === 'parry') {
+      net.sendPvpParry(m.id, profiles.current.name || 'Runner')
+      return
+    }
+    if (m.zone === 'legs') this.p.carry = 0.45
+    if (this.hp <= 0) {
+      const msg =
+        '⚔️ ' +
+        (m.from || 'Rival') +
+        ' defeated ' +
+        (profiles.current.name || 'Runner') +
+        ' in the Colosseum!'
+      this.game.chat?.push('', msg, true)
+      net.sendChat('', msg, true)
+    }
+  }
+  onPvpParry(m) {
+    if (!this.live) return
+    this.cool = 0.9
+    this.p.attack = null
+    this.p.camKick = { x: 0.9, y: -0.9 }
+    sound('parry')
+    this.game.message('PARRIED by ' + (m.name || 'Rival') + '!')
+  }
+  onPveDamage(m) {
+    if (net.pvp || !this.live || m.wave !== this.wave) return
+    const e = this.enemies[m.idx]
+    if (!e || e.hp <= 0) return
+    this.strike(
+      e,
+      m.dmg || 20,
+      new V(m.dx || 0, 0, m.dz || -1),
+      4,
+      m.crit ? 1 : 0,
+      m.zone || 'torso',
+      true,
+    )
+  }
+  strikePeer(peer, damage, dir, chance = 0.1, zone = 'torso') {
+    const headshot = zone === 'head'
+    const limb = zone === 'arm' || zone === 'legs'
+    const crit = headshot || this.crit > 0 || Math.random() < chance
+    this.crit = 0
+    this.p.riposte = false
+    const amount = Math.round(damage * (limb && !crit ? 0.78 : 1) * (crit ? 1.8 : 1))
+    this.hitMark = 0.18
+    this.hitKind = crit ? 'crit' : 'hit'
+    sound(crit ? 'crit' : 'hit')
+    const pos = getRemoteAvatarPos(peer.id) || new V(peer.x || 0, peer.y || 0, peer.z || 0)
+    const pt = pos.clone().add(new V(0, headshot ? 1.75 : 1.25, 0))
+    this.burst(pt, dir.clone().normalize(), crit ? 0xffc44f : 0x76fff0, 10)
+    const label = document.createElement('div')
+    label.className = 'popup' + (crit ? ' crit' : '')
+    label.textContent = headshot
+      ? '✧ Headshot ' + amount + ' ✧'
+      : crit
+        ? '✧ Crit ' + amount + ' ✧'
+        : String(amount)
+    $('enemyBars').append(label)
+    this.popups.push({ label, point: pt, life: 0.76 })
+    net.sendPvpHit(peer.id, {
+      dmg: amount,
+      crit,
+      zone,
+      dx: dir.x,
+      dz: dir.z,
+      from: profiles.current.name || 'Runner',
     })
   }
   reset(active) {
@@ -1042,6 +1120,24 @@ export class CombatSystem {
         this.freeze = sky || finisher ? 0.062 : 0.045
       }
     }
+    if (net.pvp) {
+      for (const peer of net.peers.values()) {
+        if (!peer.pvp || peer.mode !== this.game.mode) continue
+        const zone = hitBoxesSegment(
+          origin,
+          tip,
+          remoteHitboxes(peer),
+          sky ? 0.45 : blade ? 0.34 : 0.22,
+        )
+        if (zone) {
+          const base = sky ? 68 : blade ? 37 : 52
+          const dmg =
+            base * (finisher ? 1.22 : 1) * power(this.ranks[this.slot] || 1)
+          this.strikePeer(peer, dmg, dir, 0.1, zone)
+          this.freeze = sky || finisher ? 0.062 : 0.045
+        }
+      }
+    }
   }
   aim() {
     const p = this.p,
@@ -1150,16 +1246,35 @@ export class CombatSystem {
     }
     this.popups = this.popups.filter((n) => n.life > 0)
   }
-  strike(e, damage, dir, force, chance = 0.1, zone = 'torso') {
+  strike(e, damage, dir, force, chance = 0.1, zone = 'torso', fromNet = false) {
     if (e.hp <= 0) return
     const headshot = zone === 'head'
     const limb = zone === 'arm' || zone === 'legs'
-    const crit = headshot || this.crit > 0 || Math.random() < chance
-    this.crit = 0
-    this.p.riposte = false
+    const crit = headshot || (!fromNet && this.crit > 0) || Math.random() < chance
+    if (!fromNet) {
+      this.crit = 0
+      this.p.riposte = false
+    }
     const zoneMult = limb && !crit ? 0.78 : 1
-    const amount = Math.round(damage * zoneMult * (crit ? 1.8 : 1))
+    const amount = fromNet
+      ? Math.round(damage)
+      : Math.round(damage * zoneMult * (crit ? 1.8 : 1))
     e.hp = max(0, e.hp - amount)
+    if (!fromNet && !net.pvp && net.peers.size > 0) {
+      const idx = this.enemies.indexOf(e)
+      if (idx >= 0) {
+        net.sendPveDamage({
+          wave: this.wave,
+          idx,
+          dmg: amount,
+          crit,
+          zone,
+          dx: dir.x,
+          dz: dir.z,
+          from: profiles.current.name || 'Runner',
+        })
+      }
+    }
     e.flash = 0.1
     e.hop = 0.28
     if (zone === 'legs') e.slow = 1.4
@@ -1615,7 +1730,8 @@ export class CombatSystem {
             s.life = 0
           }
         }
-      } else
+      } else {
+        let hitAny = false
         for (const e of this.enemies) {
           const zone = hitAnatomicalZone(
             prevPos,
@@ -1633,9 +1749,33 @@ export class CombatSystem {
               zone,
             )
             s.life = 0
+            hitAny = true
             break
           }
         }
+        if (!hitAny && net.pvp) {
+          for (const peer of net.peers.values()) {
+            if (!peer.pvp || peer.mode !== this.game.mode) continue
+            const zone = hitBoxesSegment(
+              prevPos,
+              s.position,
+              remoteHitboxes(peer),
+              s.spear ? 0.14 : 0.09,
+            )
+            if (zone) {
+              this.strikePeer(
+                peer,
+                s.damage,
+                s.velocity.clone().normalize(),
+                s.chance,
+                zone,
+              )
+              s.life = 0
+              break
+            }
+          }
+        }
+      }
       if (s.life <= 0 || solid(x, y, z) || y < -3) {
         dynamic.remove(s.shape)
         s.life = 0

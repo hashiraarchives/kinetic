@@ -12,6 +12,9 @@ import { bind } from './input.js'
 import { items, encodeCourseHash } from './building.js'
 import { decodeCourseHash } from './course.js'
 import { settings, settingsPanel } from './settings.js'
+import { socialPanel } from './chat.js'
+import { net, decodeRoomHash } from './netService.js'
+import { remoteRoot, updateRemoteAvatars } from './remoteAvatars.js'
 
 const art = [
   'M12 23V12a2 2 0 0 1 4 0v8V7a2 2 0 0 1 4 0v12V6a2 2 0 0 1 4 0v14V9a2 2 0 0 1 4 0v13l2-4q4-3 4 1l-5 12-5 4H14L6 23q-2-6 3-3Z',
@@ -108,6 +111,8 @@ function controls() {
       ['Esc', 'Save / load'],
     )
   rows.push(
+    ['T / P', 'Chat / Social'],
+    ['G–N', 'Expressions'],
     ['V', game.first ? 'Third person' : 'First person'],
     ['R', 'Respawn'],
   )
@@ -142,6 +147,7 @@ function go(mode, i = 0, custom = false) {
   resume()
 }
 function menu(page, msg = '') {
+  game.chat?.close(false)
   game.page = page
   document.body.classList.toggle('theming', page === 'events')
   document.body.classList.toggle('preview', page === 'wardrobe')
@@ -189,6 +195,7 @@ function menu(page, msg = '') {
       replace: 'Replace course?',
       library: 'Saved courses',
       settings: 'Settings',
+      social: 'Social · Multiplayer',
       welcome: 'Welcome to Kinetic',
       shared: 'Shared course loaded',
     }[page],
@@ -196,6 +203,8 @@ function menu(page, msg = '') {
   if (msg) el('p', msg)
   if (page === 'settings')
     return settingsPanel({ el, btn, grid, game, sun, r, menu, resume, panel })
+  if (page === 'social')
+    return socialPanel({ el, btn, grid, game, menu, resume, panel })
   if (page === 'welcome') {
     el(
       'p',
@@ -328,6 +337,7 @@ function menu(page, msg = '') {
       'Press E on Rope Climbing Nets to scramble freely with WASD, look over your shoulder to turn, and press Space for a directional Net Leap.',
       'Step onto Kinetic Trampolines to launch high into the air (hold Space for extra height, or hold C to dampen and stop).',
       'Equip Relics in the Hub Forge or on Training Proving Grounds pedestals: Zephyr Twin-Spurs grant Double Side-Dash, Skybreaker Odachi grants 3× Air-Jumps & Skyfall Slam, and Aegis Seal boosts Buckler Parries.',
+      'Press T to open live room chat (or / for commands like /room, /pvp, /who). Press G H J K L N for 3D facial expressions. Press P for Multiplayer rooms, PVP & Co-op PVE.',
       'In Creative use 1–9, 0 (Rope Net), - (Trampoline), or scroll. Right click places, left click removes, Q rotates, Z/Y undo/redo.',
     ])
       el('p', line)
@@ -359,6 +369,7 @@ function menu(page, msg = '') {
     btn('Resume', () => resume(), panel, true)
     const quick = grid()
     btn('Switch mode', () => menu('modes'), quick)
+    btn('Social · PVP / Co-op', () => menu('social'), quick)
     btn('Settings', () => menu('settings'), quick)
     btn('Movement guide', () => menu('help'), quick)
     btn('Wardrobe', () => menu('wardrobe'), quick)
@@ -461,6 +472,7 @@ $('file').onchange = async (e) => {
   }
 }
 $('hubInfo').onclick = () => menu('events')
+$('social').onclick = () => menu('social')
 $('profile').onclick = () => menu('profile')
 game.menu = menu
 game.resume = () => (game.done && game.play ? menu('finish') : resume())
@@ -488,12 +500,20 @@ function adaptQuality(dt) {
 }
 let last = performance.now(),
   elapsed = 0,
-  lastUser = ''
+  lastUser = '',
+  lastOnline = ''
 function frame(now) {
   const dt = Math.min(0.2, (now - last) / 1000)
   last = now
   adaptQuality(dt)
   audio.update(game)
+  game.chat.step(dt)
+  const onlineSig = net.onlineCount() + ':' + net.status
+  if (onlineSig !== lastOnline) {
+    lastOnline = onlineSig
+    $('online').textContent = String(net.onlineCount())
+    $('social').classList?.toggle('local', net.status !== 'online')
+  }
   if (game.page === 'events') {
     cam.position.set(3, 3.55, 6.7)
     cam.lookAt(1.6, 2.75, 16)
@@ -502,7 +522,8 @@ function frame(now) {
   } else if (game.page === 'wardrobe') {
     elapsed += dt
     portrait.armor = game.player.armor
-    const groups = [hub, park, school, arena, game.builder.root, game.ghost.mesh.root],
+    portrait.expr = game.player.expr
+    const groups = [hub, park, school, arena, game.builder.root, game.ghost.mesh.root, remoteRoot],
       before = groups.map((g) => g.visible)
     groups.forEach((g) => (g.visible = false))
     portrait(elapsed)
@@ -521,6 +542,8 @@ function frame(now) {
     for (let left = dt; left > 0 && !game.paused; left -= 1 / 120)
       game.step(Math.min(left, 1 / 120))
     renderView(game.player, dt, elapsed, game.first, game.blocks)
+    updateRemoteAvatars(game, dt, elapsed)
+    game.broadcastState()
     controls()
     game.hud(dt)
     r.render(
@@ -536,12 +559,16 @@ function frame(now) {
 }
 requestAnimationFrame(frame)
 window.addEventListener('beforeunload', (e) => {
+  net.disconnect(true)
   if (game.builder.dirty && game.builder.pieces.length) {
     e.preventDefault()
     e.returnValue = ''
   }
 })
 if (typeof location !== 'undefined') {
+  const room = decodeRoomHash(location.hash) || 'plaza'
+  net.connect(room)
+  game.chat.push('', 'Connected to room #' + room + ' · Press T to chat, P for Social/PVP', true)
   const shared = decodeCourseHash(location.hash)
   if (shared) {
     try {

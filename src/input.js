@@ -36,13 +36,14 @@ export function bind(canvas, game) {
     if (locked()) document.exitPointerLock()
   }
   document.addEventListener('pointerlockchange', () => {
-    if (!locked() && !game.paused) game.menu('pause')
-    game.hint.hidden = locked()
+    if (!locked() && !game.paused && !game.chatting) game.menu('pause')
+    game.hint.hidden = locked() || game.chatting
   })
   document.addEventListener('pointerlockerror', () => fallback(false))
   window.addEventListener('blur', () => {
     clear()
-    if (!game.paused && (locked() || unsupported)) game.menu('pause')
+    if (!game.paused && !game.chatting && (locked() || unsupported))
+      game.menu('pause')
   })
   window.addEventListener('keydown', (e) => {
     if (game.busy) return
@@ -81,10 +82,32 @@ export function bind(canvas, game) {
     }
     if (k === 'KeyU' && !e.repeat) {
       if (game.page === 'wardrobe') game.resume()
-      else if (!game.paused) game.menu('wardrobe')
+      else if (!game.paused && !game.chatting) game.menu('wardrobe')
       return
     }
-    if (game.paused) return
+    if (k === 'KeyP' && !e.repeat) {
+      if (game.page === 'social') game.resume()
+      else if (!game.paused && !game.chatting) game.menu('social')
+      return
+    }
+    if (game.paused || game.chatting) return
+    if ((k === 'KeyT' || k === 'Slash') && !e.repeat) {
+      e.preventDefault()
+      game.chat?.openBox(k === 'Slash' ? '/' : '')
+      return
+    }
+    const exprMap = {
+      KeyG: 'happy',
+      KeyH: 'fierce',
+      KeyJ: 'surprised',
+      KeyK: 'smirk',
+      KeyL: 'wink',
+      KeyN: 'neutral',
+    }
+    if (exprMap[k] && !e.repeat) {
+      game.setExpression(exprMap[k])
+      return
+    }
     if (k === 'Space' || k.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
     if (k === 'KeyE' && game.rooftop.use()) return
@@ -142,11 +165,18 @@ export function bind(canvas, game) {
   canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.onmousedown = (e) => {
     if (game.paused) return
+    if (game.chatting) {
+      game.chat?.close(true)
+      return
+    }
     if (!locked() && !unsupported) {
       lock()
       return
     }
-    if (game.adventure && game.combat.slot !== 1) {
+    if (
+      (game.adventure && game.combat.slot !== 1) ||
+      (game.canHubSpar?.() && game.combat.slot !== 1)
+    ) {
       game.combat.pointer(e.button, true)
       return
     }

@@ -422,7 +422,11 @@ export function portrait(time) {
   sky.position.copy(cam.position)
   sun.position.set(-9, 18, 12)
   sun.target.position.set(0, 0, 2)
-  accessories({ speed: 0, armor: portrait.armor }, time, false)
+  accessories(
+    { speed: 0, armor: portrait.armor, expr: portrait.expr || 'neutral' },
+    time,
+    false,
+  )
 }
 const studio = group()
 studio.visible = false

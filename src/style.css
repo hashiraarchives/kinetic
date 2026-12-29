@@ -944,3 +944,120 @@ article:has(.forgeSummary) {
   color: #a9b8d4;
   margin-top: -6px;
 }
+#social .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #58f0b8;
+  box-shadow: 0 0 8px #58f0b8;
+}
+#social.local .dot {
+  background: #ffbe4d;
+  box-shadow: 0 0 8px #ffbe4d;
+}
+#remoteTags {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.remoteTag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.rName {
+  border-radius: 5px;
+  font: 12px inter;
+  padding: 3px 8px;
+  background: #111829cc;
+  border: 1px solid #ffffff26;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #101213;
+}
+.rName.pvp {
+  border-color: #ff6247aa;
+  color: #ffd38c;
+}
+.rBubble {
+  max-width: 240px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #f5f7fc;
+  color: #161b29;
+  font: 12px/1.35 inter;
+  box-shadow: 0 4px 14px #0e122266;
+  word-wrap: break-word;
+  text-align: center;
+}
+#chatWrap {
+  position: absolute;
+  left: var(--pad);
+  bottom: calc(var(--pad) + 122px);
+  width: min(390px, 44vw);
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 0.35s ease;
+}
+#chatWrap.idle #chatLog {
+  opacity: 0.38;
+}
+#chatWrap.open {
+  pointer-events: auto;
+}
+#chatLog {
+  display: grid;
+  gap: 4px;
+  max-height: 170px;
+  overflow: hidden;
+  transition: opacity 0.35s ease;
+}
+.chatLine {
+  background: #121828cc;
+  border: 1px solid #ffffff1a;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font: 12px/1.38 inter;
+  color: #eef2fa;
+  word-break: break-word;
+}
+.chatLine strong {
+  color: #ff9c5a;
+}
+.chatLine.sys {
+  color: #8cece0;
+  border-color: #58f0d633;
+}
+#chatEmotes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  pointer-events: auto;
+}
+.emoteBtn {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 7px;
+  background: #1b2438ee;
+}
+#chatForm input {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid #ff8247aa;
+  background: #101626f2;
+  color: white;
+  font: 13px inter;
+  pointer-events: auto;
+  outline: none;
+}
+body.combatActive #chatWrap {
+  bottom: calc(var(--pad) + 275px);
+}

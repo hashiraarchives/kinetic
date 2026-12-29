@@ -1,4 +1,5 @@
 import { profiles } from './profileService.js'
+import { EXPRESSIONS } from './avatarRenderer.js'
 function download() {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(
@@ -67,6 +68,19 @@ export function profilePanel({
           report(e)
         }
       }
+    }
+    el('p', 'Preview facial expressions (in-game keys: G H J K L N).')
+    const exprRow = grid()
+    for (const [id, label, key, icon] of EXPRESSIONS) {
+      btn(
+        icon + ' ' + label + ' (' + key + ')',
+        () => {
+          game.setExpression(id)
+          menu('wardrobe')
+        },
+        exprRow,
+        (game.player.expr || 'neutral') === id,
+      )
     }
     el('p', 'Changes save on this device.')
     btn('Done', () => resume(), panel, true)

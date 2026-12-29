@@ -21,6 +21,9 @@ import { Player, inside } from './physics.js'
 import { Builder, items } from './building.js'
 import { GhostSystem } from './ghost.js'
 import { settings } from './settings.js'
+import { ChatSystem } from './chat.js'
+import { net } from './netService.js'
+import { EXPRESSIONS } from './avatarRenderer.js'
 const hudVec = new T.Vector3()
 drills.push(
   [
@@ -49,13 +52,69 @@ export class Game {
   controls = $('controls')
   first = false
   paused = false
+  chatting = false
   stepIndex = 0
+  selfBubble = ''
+  selfBubbleUntil = 0
   constructor() {
     this.combat = new CombatSystem(this)
     this.rooftop = new HubActivities(this)
     this.ghost = new GhostSystem()
+    this.chat = new ChatSystem(this)
+    this.player.expr = 'neutral'
     settings.apply(this)
     this.switch('Hub')
+  }
+  setExpression(id) {
+    const found = EXPRESSIONS.find(([k]) => k === id)
+    if (!found) return false
+    this.player.expr = found[0]
+    this.message(found[3] + ' ' + found[1])
+    this.broadcastState(true)
+    return true
+  }
+  togglePvp() {
+    net.pvp = !net.pvp
+    const msg = net.pvp
+      ? '⚔️ Colosseum PVP enabled — weapons can duel rival PVP players'
+      : '🛡️ Co-op PVE mode active — team up against waves'
+    this.chat.push('', msg, true)
+    this.message(net.pvp ? 'PVP enabled ⚔️' : 'Co-op PVE mode')
+    this.broadcastState(true)
+    return net.pvp
+  }
+  broadcastState(force = false) {
+    const p = this.player
+    net.sendState(
+      {
+        name: profiles.current.name || 'Guest',
+        title: profiles.current.hunt.title || '',
+        mode: this.mode,
+        x: Math.round(p.x * 100) / 100,
+        y: Math.round(p.y * 100) / 100,
+        z: Math.round(p.z * 100) / 100,
+        yaw: Math.round(p.yaw * 100) / 100,
+        face: Math.round(p.face * 100) / 100,
+        vx: Math.round(p.vx * 10) / 10,
+        vy: Math.round(p.vy * 10) / 10,
+        vz: Math.round(p.vz * 10) / 10,
+        grounded: !!p.floor,
+        action: p.action || '',
+        weapon: p.weapon || 1,
+        draw: Math.round((p.draw || 0) * 100) / 100,
+        guarding: !!p.guarding,
+        parryFlash: Math.round((p.parryFlash || 0) * 100) / 100,
+        attack: p.attack
+          ? { kind: p.attack.kind, phase: p.attack.phase, step: p.attack.step || 0 }
+          : null,
+        expr: p.expr || 'neutral',
+        hp: this.adventure ? this.combat.hp : 100,
+        pvp: !!net.pvp,
+        armor: p.armor || {},
+        outfit: profiles.current.outfit,
+      },
+      force,
+    )
   }
   message(str) {
     $('notice').textContent = str
@@ -128,6 +187,8 @@ export class Game {
     $('objective').hidden = this.training
     $('marker').hidden = true
     $('notice').textContent = ''
+    document.body.classList?.toggle('combatActive', this.adventure)
+    this.broadcastState?.(true)
     if (this.adventure) this.message('Wave 1 · E to collect gear')
   }
   reset() {
@@ -548,9 +609,14 @@ export class Game {
       vtag.z > 1 ||
       vtag.z < 0
     if (!tag.hidden) {
-      tag.textContent = [profiles.current.hunt.title, profiles.current.name]
+      const baseTag = [profiles.current.hunt.title, profiles.current.name]
         .filter(Boolean)
         .join(' · ')
+      const bubble =
+        this.selfBubble && Date.now() < this.selfBubbleUntil
+          ? '💬 ' + this.selfBubble + '  ·  '
+          : ''
+      tag.textContent = bubble + baseTag
       tag.style.left = (vtag.x + 1) * 50 + '%'
       tag.style.top = (1 - vtag.y) * 50 + '%'
     }

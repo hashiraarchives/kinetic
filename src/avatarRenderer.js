@@ -118,8 +118,115 @@ tint(oval(0, 0.017, 0, 0.19, 0.136, 0.197, white, cap), 'pants')
 tint(box(0, -0.017, -0.147, 0.35, 0.028, 0.24, white, cap), 'accent')
 tint(oval(0, 0.044, 0, 0.185, 0.164, 0.191, white, beanie), 'top')
 tint(limb(beanie, -0.004, 0.075, 0.184, 0.196, white), 'accent')
-for (let s of [-1, 1])
-  box(s * 0.065, 0.79, -0.169, 0.032, 0.021, 0.02, 0x231922, torso)
+export const EXPRESSIONS = [
+  ['neutral', 'Neutral', 'N', '😐'],
+  ['happy', 'Happy', 'G', '😊'],
+  ['fierce', 'Fierce', 'H', '😠'],
+  ['surprised', 'Surprised', 'J', '😮'],
+  ['smirk', 'Smirk', 'K', '😎'],
+  ['wink', 'Wink', 'L', '😉'],
+]
+function buildFace(parent) {
+  const eyeMat = new T.MeshBasicMaterial({ color: 0x1b1520 })
+  const browMat = new T.MeshBasicMaterial({ color: 0x201926 })
+  const mouthMat = new T.MeshBasicMaterial({ color: 0x3b1f27 })
+  const blushMat = new T.MeshBasicMaterial({
+    color: 0xff7b89,
+    transparent: true,
+    opacity: 0.52,
+  })
+  const glintMat = new T.MeshBasicMaterial({ color: 0xffffff })
+  const eyes = [],
+    glints = [],
+    brows = [],
+    blush = []
+  for (const s of [-1, 1]) {
+    const e = box(s * 0.062, 0.795, -0.172, 0.036, 0.028, 0.018, eyeMat, parent, false)
+    const gl = box(s * 0.056, 0.802, -0.183, 0.011, 0.011, 0.006, glintMat, parent, false)
+    const br = box(s * 0.062, 0.832, -0.174, 0.044, 0.012, 0.014, browMat, parent, false)
+    const bl = box(s * 0.095, 0.758, -0.165, 0.034, 0.016, 0.01, blushMat, parent, false)
+    bl.visible = false
+    eyes.push(e)
+    glints.push(gl)
+    brows.push(br)
+    blush.push(bl)
+  }
+  const mouth = box(0, 0.728, -0.172, 0.062, 0.014, 0.016, mouthMat, parent, false)
+  const teeth = box(0, 0.728, -0.181, 0.048, 0.012, 0.006, glintMat, parent, false)
+  teeth.visible = false
+  return { eyes, glints, brows, blush, mouth, teeth, eyeMat, current: '' }
+}
+export function applyExpression(face, name = 'neutral') {
+  if (!face || face.current === name) return
+  face.current = name
+  const { eyes, glints, brows, blush, mouth, teeth, eyeMat } = face
+  eyeMat.color.set(name === 'fierce' ? 0x6ef7ff : 0x1b1520)
+  for (let i = 0; i < 2; i++) {
+    const s = i === 0 ? -1 : 1
+    eyes[i].scale.set(0.036, 0.028, 0.018)
+    eyes[i].rotation.z = 0
+    glints[i].visible = true
+    brows[i].position.y = 0.832
+    brows[i].rotation.z = 0
+    blush[i].visible = false
+    if (name === 'happy') {
+      eyes[i].scale.set(0.04, 0.016, 0.018)
+      eyes[i].rotation.z = -s * 0.16
+      brows[i].position.y = 0.844
+      brows[i].rotation.z = -s * 0.14
+      blush[i].visible = true
+    } else if (name === 'fierce') {
+      eyes[i].scale.set(0.042, 0.018, 0.018)
+      eyes[i].rotation.z = s * 0.24
+      brows[i].position.y = 0.822
+      brows[i].rotation.z = s * 0.36
+    } else if (name === 'surprised') {
+      eyes[i].scale.set(0.042, 0.046, 0.018)
+      brows[i].position.y = 0.854
+      brows[i].rotation.z = -s * 0.18
+    } else if (name === 'smirk') {
+      eyes[i].scale.set(0.04, 0.017, 0.018)
+      brows[i].position.y = i === 1 ? 0.848 : 0.826
+      brows[i].rotation.z = i === 1 ? -0.24 : 0.1
+    } else if (name === 'wink') {
+      if (i === 1) {
+        eyes[i].scale.set(0.042, 0.008, 0.018)
+        glints[i].visible = false
+        brows[i].position.y = 0.828
+      } else {
+        eyes[i].scale.set(0.038, 0.032, 0.018)
+        brows[i].position.y = 0.846
+      }
+      blush[i].visible = true
+    }
+  }
+  mouth.position.set(0, 0.728, -0.172)
+  mouth.rotation.z = 0
+  mouth.scale.set(0.058, 0.013, 0.016)
+  teeth.visible = false
+  if (name === 'happy') {
+    mouth.scale.set(0.088, 0.026, 0.016)
+    teeth.visible = true
+    teeth.scale.set(0.072, 0.014, 0.006)
+  } else if (name === 'fierce') {
+    mouth.scale.set(0.082, 0.024, 0.016)
+    teeth.visible = true
+    teeth.scale.set(0.068, 0.012, 0.006)
+  } else if (name === 'surprised') {
+    mouth.scale.set(0.042, 0.044, 0.018)
+    mouth.position.y = 0.722
+  } else if (name === 'smirk') {
+    mouth.position.x = 0.016
+    mouth.rotation.z = 0.22
+    mouth.scale.set(0.072, 0.014, 0.016)
+  } else if (name === 'wink') {
+    mouth.scale.set(0.078, 0.02, 0.016)
+    mouth.rotation.z = 0.12
+    teeth.visible = true
+    teeth.scale.set(0.056, 0.01, 0.006)
+  }
+}
+const playerFace = buildFace(torso)
 for (const s of [-1, 1]) {
   const cord = tint(
     box(0.071 * s, 0.469, -0.181, 0.013, 0.198, 0.014, white, torso),
@@ -401,6 +508,7 @@ export function accessories(p, time, first) {
     beanie.visible = outf.head === 'Beanie' && !armor.Helmet
     cap.visible = outf.head === 'Cap' && !armor.Helmet
   }
+  applyExpression(playerFace, p.expr || 'neutral')
   arms.visible = first
   arms.position.copy(cam.position)
   arms.quaternion.copy(cam.quaternion)
@@ -531,5 +639,132 @@ export function accessories(p, time, first) {
       limbs[0].arm.rotation.z = -0.58 - parry * 0.18
       limbs[0].fore.rotation.x = 0.92 - parry * 0.36
     }
+  }
+}
+
+// Reusable 3D avatar rig factory for remote multiplayer players (full outfit, face, armor, weapons & buckler).
+export function createAvatarRig(parent) {
+  const rBody = group(0, 0, 0, parent),
+    rHip = group(0, 0.91, 0, rBody),
+    rTorso = group(0, 0, 0, rHip)
+  limb(rTorso, 0.32, 0.6, 0.278, 0.21, orange).scale.z = 0.65
+  limb(rTorso, 0.06, 0.11, 0.226, 0.224, 0xca3811).scale.z = 0.72
+  oval(0, 0.57, 0.1, 0.259, 0.152, 0.159, 0xca3811, rTorso)
+  oval(0, 0.61, 0.08, 0.25, 0.12, 0.16, orange, rTorso)
+  oval(0, 0.788, -0.026, 0.152, 0.19, 0.156, skin, rTorso)
+  oval(0, 0.85, -0.006, 0.167, 0.161, 0.176, hair, rTorso)
+  oval(0, 0.79, 0.063, 0.153, 0.135, 0.128, hair, rTorso)
+  for (let j = -2; j <= 2; j++)
+    oval(j * 0.056, 0.948, 0.012, 0.065, 0.09, 0.105, hair, rTorso)
+  for (let j = -1; j <= 1; j++)
+    box(j * 0.063, 0.34, 0.176, 0.04, 0.185, 0.015, white, rTorso).rotation.z =
+      -0.36
+  oval(0, 0, 0, 0.221, 0.152, 0.157, pants, rHip)
+  const rLimbs = []
+  for (const s of [-1, 1]) {
+    const thigh = group(s * 0.122, 0, 0, rHip),
+      shin = group(0, -0.416, 0, thigh),
+      arm = group(s * 0.278, 0.521, 0, rTorso),
+      fore = group(0, -0.31, 0, arm)
+    limb(thigh, -0.2, 0.423, 0.122, 0.098, pants)
+    oval(0, -0.407, 0, 0.097, 0.106, 0.102, pants, thigh)
+    limb(shin, -0.17, 0.36, 0.1, 0.064, 0x292b39)
+    limb(shin, -0.325, 0.067, 0.076, 0.073, pants)
+    limb(shin, -0.368, 0.057, 0.062, 0.06, shoe)
+    box(0, -0.415, -0.05, 0.156, 0.096, 0.266, pants, shin)
+    box(0, -0.46, -0.05, 0.16, 0.044, 0.284, shoe, shin)
+    box(0, -0.416, 0.086, 0.106, 0.039, 0.01, orange, shin)
+    oval(0, 0, 0, 0.102, 0.108, 0.122, orange, arm)
+    limb(arm, -0.154, 0.31, 0.099, 0.081, orange)
+    oval(0, -0.305, 0, 0.082, 0.081, 0.085, orange, arm)
+    limb(fore, -0.12, 0.265, 0.084, 0.058, 0xe7470d)
+    limb(fore, -0.243, 0.058, 0.066, 0.061, pants)
+    oval(0, -0.333, 0, 0.06, 0.098, 0.068, skin, fore)
+    rLimbs.push({ s, thigh, shin, arm, fore })
+  }
+  const rCloth = [],
+    rPlates = [],
+    rHood = rTorso.children.slice(2, 4)
+  const rTint = (obj, field, shade = 1) => {
+    obj.material = obj.material.clone()
+    rCloth.push({ obj, field, shade })
+    return obj
+  }
+  rBody.traverse((o) => {
+    if (!o.isMesh) return
+    const c = o.material.color.getHex(),
+      field = palette.get(c)
+    if (field) rTint(o, field, c === 0xca3811 ? 0.62 : c === 0xe7470d ? 0.85 : 1)
+  })
+  const rCap = group(0, 0.944, 0, rTorso),
+    rBeanie = group(0, 0.946, 0, rTorso)
+  rTint(oval(0, 0.017, 0, 0.19, 0.136, 0.197, white, rCap), 'pants')
+  rTint(box(0, -0.017, -0.147, 0.35, 0.028, 0.24, white, rCap), 'accent')
+  rTint(oval(0, 0.044, 0, 0.185, 0.164, 0.191, white, rBeanie), 'top')
+  rTint(limb(rBeanie, -0.004, 0.075, 0.184, 0.196, white), 'accent')
+  const rCloak = group(0, 0.56, 0.165, rTorso),
+    rJacket = group(0, 0.31, -0.168, rTorso)
+  rCloak.rotation.x = -0.25
+  rTint(box(0, -0.47, 0.02, 0.54, 0.94, 0.046, white, rCloak), 'top', 0.72)
+  rTint(box(0, -0.899, 0.021, 0.56, 0.054, 0.053, white, rCloak), 'accent')
+  rTint(box(0, 0, 0, 0.026, 0.54, 0.028, white, rJacket), 'accent')
+  const rPlate = (o, k) => {
+    o.material = o.material.clone()
+    rPlates.push([o, k])
+    return o
+  }
+  rPlate(oval(0, 0.915, 0, 0.203, 0.202, 0.214, white, rTorso), 'Helmet')
+  rPlate(box(0, 0.82, -0.173, 0.36, 0.09, 0.086, white, rTorso), 'Helmet')
+  rPlate(box(0, 0.36, 0, 0.48, 0.38, 0.383, white, rTorso), 'Chestplate')
+  for (const { arm, shin } of rLimbs) {
+    rPlate(oval(0, 0, 0, 0.139, 0.16, 0.15, white, arm), 'Chestplate')
+    rPlate(box(0, -0.35, -0.052, 0.185, 0.19, 0.259, white, shin), 'Boots')
+  }
+  const rFace = buildFace(rTorso)
+  const rWeapons = weapons(rLimbs[1].fore, false)
+  rWeapons.root.position.y = -0.334
+  const rBuckler = makeBuckler(rLimbs[0].fore, false)
+  rBuckler.root.position.set(-0.08, -0.26, -0.06)
+  rBuckler.root.rotation.y = Math.PI / 2
+
+  let lastSig = ''
+  function applyLook(outfit, armor = {}, expr = 'neutral') {
+    const outf = outfit || profiles.current.outfit
+    const sig = JSON.stringify([outf, armor])
+    if (sig !== lastSig) {
+      lastSig = sig
+      for (const { obj, field, shade } of rCloth) {
+        if (!outf[field]) continue
+        obj.material.color.set(outf[field]).multiplyScalar(shade)
+        if (field === 'accent')
+          obj.material.emissive.copy(obj.material.color).multiplyScalar(0.6)
+      }
+      for (const [o, k] of rPlates) {
+        o.visible = !!armor[k]
+        const heavy = armor[k] === 'Vanguard'
+        o.material.color.set(
+          heavy ? 0x495673 : armor[k] === 'Shadowstalker' ? 0x9146cf : 0x75e6dd,
+        )
+        o.material.metalness = 0.32
+        o.material.roughness = 0.36
+      }
+      for (const o of rHood) o.visible = outf.style === 'Hoodie'
+      rCloak.visible = outf.style === 'Cloak'
+      rJacket.visible = outf.style === 'Jacket'
+      rBeanie.visible = outf.head === 'Beanie' && !armor.Helmet
+      rCap.visible = outf.head === 'Cap' && !armor.Helmet
+    }
+    applyExpression(rFace, expr)
+  }
+
+  return {
+    body: rBody,
+    hip: rHip,
+    torso: rTorso,
+    limbs: rLimbs,
+    face: rFace,
+    weapons: rWeapons,
+    buckler: rBuckler,
+    applyLook,
   }
 }
