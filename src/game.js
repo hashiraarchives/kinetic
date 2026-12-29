@@ -23,6 +23,8 @@ const art = [
   'M3 21 15 12 37 18 26 28Z M3 21V26L26 33 37 23V18 M26 28V33',
   'M4 29 18 24 36 29 21 35Z M17 28V5L32 10 17 16Z',
   'M6 33V7H34V33 M10 33V11H30V33 M5 33H35',
+  'M7 6H33V34H7Z M14 6V34 M21 6V34 M28 6V34 M7 13H33 M7 20H33 M7 27H33',
+  'M4 25 20 19 36 25 20 31Z M8 28V33 M20 31V35 M32 28V33 M15 14 20 7 25 14',
 ]
 $('hotbar').innerHTML = art
   .map(
@@ -30,7 +32,7 @@ $('hotbar').innerHTML = art
       '<div class="slot" aria-label="' +
       items[i + 1][0] +
       '"><span>' +
-      (i + 1) +
+      (i < 9 ? i + 1 : i === 9 ? '0' : '-') +
       '</span><svg viewBox="0 0 40 40" fill="#ffffff10" stroke="' +
       [
         '#f7e9d6',
@@ -42,6 +44,8 @@ $('hotbar').innerHTML = art
         '#48eac3',
         '#64d5ff',
         '#8bffcf',
+        '#e0b472',
+        '#56f7e8',
       ][i] +
       '" stroke-width="2.3"><path d="' +
       d +
@@ -64,7 +68,8 @@ function controls() {
     ['Shift', 'Sprint'],
     ['Space', 'Jump / kick'],
     ['Space ×2', 'Front flip'],
-    ['A×2 D×2', 'Dash'],
+    ['A×2 D×2', 'Dash / roll'],
+    ['X', 'Lie / crawl'],
   ]
   if (game.adventure)
     rows.push(
@@ -75,7 +80,8 @@ function controls() {
       ['3', 'Spear · 2-hit / RMB'],
       ['4', 'Gladius · 3-hit / RMB'],
       ['5', 'Tonic'],
-      ['RMB', 'Fan / throw / blink'],
+      ['6', 'Skyblade · 3× jump'],
+      ['RMB', 'Fan / throw / slam'],
       ['C', 'Roll / tuck'],
     )
   else if (building)
@@ -83,12 +89,13 @@ function controls() {
       ['RMB', 'Place'],
       ['LMB', 'Remove'],
       ['Q', 'Rotate'],
+      ['0 / -', 'Net / trampoline'],
       ['Z / Y', 'Undo / redo'],
       ['1', 'Parkour'],
     )
   else
     rows.push(
-      ['E', 'Vault / grab'],
+      ['E', 'Vault / net / grab'],
       ['C', 'Tuck / roll'],
       ['RMB Space', 'Backflip'],
       ['RMB A/D', 'Cartwheel'],
@@ -317,7 +324,11 @@ function menu(page, msg = '') {
       'Sprint into a rail with E. Face a wall and hold E to climb, or grab a ledge in the air. Face outward at an edge and press E to hang.',
       'A / D shimmy. Space pulls up or kicks off a wall. Sprint along a panel in the air with E to wall-run. C drops, crouches, tucks or rolls on impact.',
       'With empty hands hold right click and tap Space, A / D or C to flip, cartwheel or toggle handstand. Balance with A / D.',
-      'In Creative use 1–9 or scroll. Right click places, left click removes, Q rotates. Double-tap Space to fly, then use Space / C for height. Select 1 to test.',
+      'Press X on the ground to lie prone and crawl under low tunnels. Double-tap A or D while prone to barrel-roll sideways. Press X or Space to stand.',
+      'Press E on Rope Climbing Nets to scramble freely with WASD, look over your shoulder to turn, and press Space for a directional Net Leap.',
+      'Step onto Kinetic Trampolines to launch high into the air (hold Space for extra height, or hold C to dampen and stop).',
+      'Equip Relics in the Hub Forge or on Training Proving Grounds pedestals: Zephyr Twin-Spurs grant Double Side-Dash, Skybreaker Odachi grants 3× Air-Jumps & Skyfall Slam, and Aegis Seal boosts Buckler Parries.',
+      'In Creative use 1–9, 0 (Rope Net), - (Trampoline), or scroll. Right click places, left click removes, Q rotates, Z/Y undo/redo.',
     ])
       el('p', line)
     btn('Back', () => menu('pause'))

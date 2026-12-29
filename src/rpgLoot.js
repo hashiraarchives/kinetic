@@ -23,6 +23,25 @@ export const gear = {
     flow: 35,
     info: 'Runed gladius · 3-hit combo or RMB 6 m blink surge',
   },
+  Skyblade: {
+    name: 'Skybreaker Odachi',
+    slot: 6,
+    cost: 65,
+    flow: 35,
+    info: 'Double-jump greatsword · 3 air-jumps + gale cleave · RMB sky-launch or meteor slam',
+  },
+  ZephyrSpurs: {
+    name: 'Zephyr Twin-Spurs',
+    relic: true,
+    cost: 40,
+    info: 'Relic · Double side-dash (2 charges) with faster recharge',
+  },
+  AegisCharm: {
+    name: 'Aegis Buckler Seal',
+    relic: true,
+    cost: 45,
+    info: 'Relic · Wider Perfect Parry window, fast cooldown & parry blast',
+  },
   Windrunner: { cost: 35, info: 'Longer wall runs, stronger flips and dashes' },
   Vanguard: {
     cost: 45,
@@ -36,12 +55,12 @@ export const gear = {
 export const display = (id) => gear[id]?.name || id
 export const costOf = (id, rank) => gear[id].cost * (rank + 1)
 export function readForge(data) {
-  const f = { levels: {}, weapon: '', armor: '' }
+  const f = { levels: {}, weapon: '', armor: '', relic: '' }
   for (const [id, item] of Object.entries(gear)) {
     const n = data?.levels?.[id]
     if (!Number.isInteger(n) || n < 1 || n > 5) continue
     f.levels[id] = n
-    const key = item.slot ? 'weapon' : 'armor'
+    const key = item.slot ? 'weapon' : item.relic ? 'relic' : 'armor'
     if (data[key] === id) f[key] = id
   }
   return f
@@ -51,7 +70,8 @@ export function forge(service, id, buy) {
   const profile = service.current,
     f = profile.forge,
     n = f.levels[id] || 0,
-    key = gear[id].slot ? 'weapon' : 'armor'
+    item = gear[id],
+    key = item.slot ? 'weapon' : item.relic ? 'relic' : 'armor'
   if (buy) {
     const price = costOf(id, n)
     if (n >= 5 || profile.hunt.essence < price) return false

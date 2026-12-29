@@ -88,6 +88,7 @@ export function bind(canvas, game) {
     if (k === 'Space' || k.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
     if (k === 'KeyE' && game.rooftop.use()) return
+    if (k === 'KeyE' && game.useTrainingPedestal()) return
     if (k === 'KeyE' && game.adventure && game.combat.collect()) return
     keys[k] = true
     const leftRight = k === 'KeyA' || k === 'KeyD'
@@ -124,6 +125,7 @@ export function bind(canvas, game) {
       }
     }
     if (k === 'KeyV') game.first = !game.first
+    if (k === 'KeyX') game.player.toggleProne(game.blocks)
     if (k === 'KeyR') game.reset()
     if (k === 'KeyB') game.toggleControls()
     if (k === 'KeyQ' && game.mode === 'Creative') game.builder.rotate()
@@ -131,6 +133,8 @@ export function bind(canvas, game) {
     if (k === 'KeyY' && game.mode === 'Creative') game.undoRedo(true)
     if ((k === 'KeyQ' || k === 'KeyF') && game.adventure) game.combat.parry()
     if (/^Digit[1-9]$/.test(k)) game.select(+k.slice(-1))
+    if (k === 'Digit0' && game.mode === 'Creative') game.select(10)
+    if (k === 'Minus' && game.mode === 'Creative') game.select(11)
     if (k === 'Enter') game.advance()
     if (keys.rmb && ['KeyC', 'KeyA', 'KeyD'].includes(k)) game.player.trick(k)
   })
@@ -171,9 +175,9 @@ export function bind(canvas, game) {
     (e) => {
       e.preventDefault()
       if (game.adventure && !game.paused)
-        game.select(1 + ((game.combat.slot - 1 + Math.sign(e.deltaY) + 5) % 5))
+        game.select(1 + ((game.combat.slot - 1 + Math.sign(e.deltaY) + 6) % 6))
       else if (!game.paused && game.mode === 'Creative')
-        game.select(1 + ((game.builder.slot - 1 + Math.sign(e.deltaY) + 9) % 9))
+        game.select(1 + ((game.builder.slot - 1 + Math.sign(e.deltaY) + 11) % 11))
     },
     { passive: false },
   )

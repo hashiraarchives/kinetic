@@ -10,6 +10,8 @@ export const items = [
   ['Landing mat', 3, 0.14, 3],
   ['Checkpoint', 2, 0.12, 2],
   ['Start / finish gate', 3, 0.1, 1],
+  ['Rope climbing net', 4, 4, 0.25],
+  ['Trampoline', 3, 0.36, 3],
 ]
 const intersect = (a, b) =>
   Math.abs(a.x - b.x) < (a.w + b.w) / 2 - 0.001 &&
@@ -70,7 +72,7 @@ export function parseCourse(str) {
     if (
       !Number.isInteger(k) ||
       k < 2 ||
-      k > 9 ||
+      k > 11 ||
       !Number.isInteger(q) ||
       q < 0 ||
       q > 3

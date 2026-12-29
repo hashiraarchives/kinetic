@@ -143,10 +143,20 @@ export class AudioService {
         this.sfx,
         rail ? 580 : 58,
       )
-    } else if (['double', 'dash', 'Vault'].includes(type)) {
-      this.noise(type === 'dash' ? 1900 : 940, 0.31, 0.5)
+    } else if (['double', 'dash', 'Vault', 'skyjump'].includes(type)) {
+      this.noise(type === 'dash' ? 1900 : type === 'skyjump' ? 2400 : 940, 0.31, 0.5)
       if (type === 'double')
         this.tone(224, 0.072, 0.33, 0, 'sine', this.sfx, 650)
+      if (type === 'skyjump') {
+        this.tone(320, 0.11, 0.36, 0, 'triangle', this.sfx, 980)
+        this.tone(640, 0.08, 0.28, 0.03, 'sine', this.sfx, 1320)
+      }
+    } else if (type === 'bounce') {
+      this.tone(160, 0.18, 0.32, 0, 'sine', this.sfx, 740)
+      this.tone(240, 0.1, 0.25, 0.04, 'triangle', this.sfx, 880)
+      this.noise(1200, 0.16, 0.28)
+    } else if (type === 'net' || type === 'prone') {
+      this.noise(type === 'net' ? 680 : 420, 0.14, 0.22)
     }
   }
   chime(type) {

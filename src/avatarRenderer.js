@@ -306,6 +306,29 @@ function weapons(parent, first) {
     false,
   ).rotation.x = -Math.PI / 2
 
+  // Skybreaker Odachi / Overpowered Double-Jump Greatsword (two-handed hilt, crescent brass quillons, blazing gale blade)
+  const skyblade = group(0, 0, 0, root)
+  const skyEdge = new T.MeshBasicMaterial({ color: 0xffd966 })
+  mesh(new T.TorusGeometry(0.06, 0.018, 6, 12), bronze, 0, 0, 0.42, skyblade) // ring pommel
+  box(0, 0, 0.14, 0.054, 0.062, 0.56, leather, skyblade) // long two-handed grip
+  box(0, 0, -0.14, 0.09, 0.54, 0.075, bronze, skyblade) // swept quillon guard
+  for (const s of [-1, 1]) {
+    box(0, s * 0.27, -0.22, 0.06, 0.18, 0.06, bronze, skyblade).rotation.x =
+      s * 0.55
+  }
+  box(0, 0, -0.88, 0.048, 0.165, 1.44, 0x3b495e, skyblade) // forged odachi core
+  box(0, 0.088, -0.88, 0.052, 0.028, 1.44, skyEdge, skyblade, false) // blazing gold gale edge
+  box(0, -0.088, -0.88, 0.052, 0.022, 1.44, runeMat, skyblade, false) // cyan wind fuller edge
+  mesh(
+    new T.ConeGeometry(0.11, 0.38, 4),
+    skyEdge,
+    0,
+    0,
+    -1.76,
+    skyblade,
+    false,
+  ).rotation.x = -Math.PI / 2
+
   const material = new T.MeshBasicMaterial({
     color: 0x85ffed,
     transparent: true,
@@ -331,6 +354,7 @@ function weapons(parent, first) {
     root,
     strings,
     blade,
+    skyblade,
     arc,
     streak,
     material,
@@ -433,29 +457,40 @@ export function accessories(p, time, first) {
   const showBuckler =
     !!p.inCombat &&
     p.weapon !== 2 &&
-    !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up'].includes(p.action)
+    p.weapon !== 6 &&
+    !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up', 'Prone', 'Net'].includes(
+      p.action,
+    )
   for (const b of [fpBuckler, heldBuckler]) {
     b.root.visible = showBuckler
     b.ward.color.set(parry > 0.05 ? 0xffdf6b : guard > 0.05 ? 0x7dfcff : 0x56c9c2)
     b.ward.opacity = parry > 0.05 ? 0.95 : guard > 0.05 ? 0.82 : 0.32
     b.glyph.scale.setScalar(1 + parry * 0.32)
   }
-  const trailColor = finisher || p.riposte ? 0xffd766 : 0x85ffed
+  const trailColor =
+    p.weapon === 6 || finisher || p.riposte ? 0xffd766 : 0x85ffed
   for (const w of [fp, held]) {
     w.spear.visible = p.weapon === 3
     w.bow.visible = p.weapon === 2
     w.arrow.visible = p.weapon === 2 && draw > 0.02
     w.arrow.position.z = 0.27 * draw
     w.blade.visible = p.weapon === 4
+    w.skyblade.visible = p.weapon === 6
     w.blade.rotation.x = 0.66 - 0.52 * thrust
     w.blade.rotation.z = swing * 0.62 * comboDir
+    w.skyblade.rotation.x = 0.58 - 0.58 * thrust
+    w.skyblade.rotation.z = swing * 0.72 * comboDir
     w.root.rotation.y = swing * 0.78 * comboDir
-    w.arc.visible = w.blade.visible && trail > 0
-    w.arc.scale.x = comboDir
+    w.arc.visible = (w.blade.visible || w.skyblade.visible) && trail > 0
+    w.arc.scale.set(
+      comboDir * (w.skyblade.visible ? 1.45 : 1),
+      w.skyblade.visible ? 1.45 : 1,
+      1,
+    )
     w.streak.visible = w.spear.visible && trail > 0
     w.arc.rotation.z = Math.PI / 2 - 1.18
     w.material.color.set(trailColor)
-    w.material.opacity = trail * 0.64
+    w.material.opacity = trail * 0.68
     w.edge.color.set(p.riposte ? 0xffdc64 : 0x73ffee)
     w.runeMat.color.set(p.riposte ? 0xffdc64 : 0x76fff0)
     w.strings.forEach((o, i) => {
@@ -464,11 +499,14 @@ export function accessories(p, time, first) {
       o.rotation.x = (i ? -1 : 1) * Math.atan2(0.54 * draw, 0.62)
     })
   }
+  const hasWeapon = p.weapon > 1 && p.weapon !== 5
   if (
-    !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up'].includes(p.action) &&
-    ((p.weapon > 1 && p.weapon < 5) || guard > 0.05)
+    !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up', 'Prone', 'Net'].includes(
+      p.action,
+    ) &&
+    (hasWeapon || guard > 0.05)
   ) {
-    if (p.weapon > 1 && p.weapon < 5) {
+    if (hasWeapon) {
       limbs[1].arm.rotation.x =
         1.09 + thrust * 0.56 + tilt + dip + bob - kick * 0.21 - draw * 0.16 - guard * 0.35
       limbs[1].arm.rotation.z += yaw - swing * 0.92 * comboDir
@@ -476,8 +514,8 @@ export function accessories(p, time, first) {
       held.root.rotation.x = -1.41 - thrust * 0.48 + kick * 0.18
       // Torso twist for melee swings and archer stance (readable in 3rd-person / PVP!)
       torso.rotation.y += swing * 0.44 * comboDir + (p.weapon === 2 ? draw * 0.36 : 0)
-      if (p.weapon === 3 && thrust !== 0) {
-        // Off-hand guides the partisan shaft during spear thrust
+      if ((p.weapon === 3 || p.weapon === 6) && thrust !== 0) {
+        // Off-hand guides the partisan shaft or two-handed odachi hilt
         limbs[0].arm.rotation.x = 0.95 + thrust * 0.38
         limbs[0].arm.rotation.z = -0.34
         limbs[0].fore.rotation.x = 0.55 - thrust * 0.22

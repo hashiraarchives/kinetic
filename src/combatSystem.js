@@ -358,7 +358,7 @@ function resolveEnemyWalls(e) {
   }
 }
 const position = (p) => new V(p.x, p.y + 1.25, p.z)
-const names = ['', 'Hands', 'Bow', 'Spear', 'Blade', 'Tonic']
+const names = ['', 'Hands', 'Bow', 'Spear', 'Blade', 'Tonic', 'Skyblade']
 const bowArc = new T.TorusGeometry(0.29, 0.035, 5, 16, PI)
 const flashMat = new T.MeshBasicMaterial({ color: 0xffffff })
 const beamMats = colors.map(
@@ -517,6 +517,12 @@ export class CombatSystem {
     this.p.guarding = false
     this.p.parryFlash = 0
     this.p.riposte = false
+    this.p.extraJumps = 0
+    this.p.maxDashCharges = 1
+    this.p.skyfall = false
+    this.aegis = false
+    this.skyfall = false
+    this.relic = ''
     this.flow = 100
     this.freeze = 0
     this.chain = 0
@@ -557,8 +563,9 @@ export class CombatSystem {
       this.flash =
       this.guard =
         0
-    this.bag = [0, 1, 0, 0, 0, 0]
-    const { weapon, armor, levels } = profiles.current.forge
+    this.bag = [0, 1, 0, 0, 0, 0, 0]
+    const { weapon, armor, relic, levels } = profiles.current.forge
+    if (relic) this.applyRelic(relic)
     if (armor)
       for (const key of parts) {
         this.p.armor[key] = armor
@@ -601,7 +608,15 @@ export class CombatSystem {
     this.drop('Spear', -12, -15.9)
     this.drop('Ward', 12, -15)
     this.drop('Tonic', 0, -15.5)
+    this.drop('ZephyrSpurs', -9, -7, support(-9, -7), 3)
+    this.drop('Skyblade', 12, -16.2, support(12, -16.2), 4)
     this.nextWave()
+  }
+  applyRelic(id) {
+    this.relic = id
+    this.p.maxDashCharges = id === 'ZephyrSpurs' ? 2 : 1
+    if (id === 'ZephyrSpurs') this.p.dashCharges = 2
+    this.aegis = id === 'AegisCharm'
   }
   record() {
     if (profiles.current !== this.owner) return
@@ -656,9 +671,9 @@ export class CombatSystem {
     const shape = mesh(unit, mat, 0, 0.76, 0, root, false)
     shape.scale.set(0.21, 0.38, 0.21)
     if (name === 'Spear') box(0, 0.58, 0, 0.045, 1.1, 0.045, white, root)
-    if (name === 'Blade') {
-      box(0, 0.76, 0, 0.1, 1.02, 0.09, mat, root)
-      box(0, 0.47, 0, 0.45, 0.06, 0.1, white, root)
+    if (name === 'Blade' || name === 'Skyblade') {
+      box(0, 0.76, 0, 0.1, name === 'Skyblade' ? 1.38 : 1.02, 0.09, mat, root)
+      box(0, 0.47, 0, name === 'Skyblade' ? 0.62 : 0.45, 0.06, 0.1, white, root)
     }
     if (name === 'Bow')
       mesh(bowArc, white, 0, 0.76, 0, root).rotation.z = PI / 2
@@ -687,11 +702,17 @@ export class CombatSystem {
     if (!item || this.p.action === 'Hanging') return false
     const slot = names.indexOf(item.name)
     if (item.name === 'Ward') this.guard = 6
-    else if (slot > 1) {
+    else if (gear[item.name]?.relic) {
+      this.applyRelic(item.name)
+    } else if (slot > 1) {
       this.ranks[slot] = max(item.rank, this.ranks[slot] || 1)
       this.bag[slot] =
-        slot === 4 ? 1 : slot === 3 ? 2 : this.bag[slot] + (slot === 2 ? 20 : 1)
-      if (slot <= 4) this.select(slot)
+        slot === 4 || slot === 6
+          ? 1
+          : slot === 3
+            ? 2
+            : this.bag[slot] + (slot === 2 ? 20 : 1)
+      if (slot !== 5) this.select(slot)
     } else {
       const [tier, part] = item.name.split(' ')
       const sameTier = this.p.armor[part] === tier
@@ -729,10 +750,39 @@ export class CombatSystem {
     )
   }
   movement(event) {
-    if (['Vault', 'double', 'dash', 'Wall run'].includes(event)) {
+    if (['Vault', 'double', 'dash', 'Wall run', 'skyjump', 'bounce'].includes(event)) {
       this.flow = min(100, this.flow + (this.chain > 0 ? 16 : 10))
       this.chain = 2
       if (event !== 'Wall run' && this.p.set === 'Shadowstalker') this.crit = 3
+    }
+    if (event === 'skyjump') {
+      const p = this.p
+      this.burst(new V(p.x, p.y + 0.1, p.z), new V(0, 1, 0), 0xffd966, 10)
+      this.waves.push({
+        friendly: true,
+        shape: halo(p.x, p.y + 0.1, p.z, flame),
+        radius: 0.2,
+        maxR: 4.2,
+        damage: 28 * power(this.ranks[6] || 1),
+        hit: new Set(),
+      })
+    }
+    if (this.skyfall && (event === 'land' || event === 'impact')) {
+      this.skyfall = false
+      this.p.skyfall = false
+      const p = this.p
+      this.waves.push({
+        friendly: true,
+        shape: halo(p.x, p.y + 0.12, p.z, flame),
+        radius: 0.2,
+        maxR: 7.8,
+        damage: 95 * power(this.ranks[6] || 1),
+        hit: new Set(),
+      })
+      this.p.camKick = { x: 0.7, y: -1.6 }
+      this.burst(new V(p.x, p.y + 0.2, p.z), new V(0, 1, 0), 0xffd966, 20)
+      sound('slam')
+      this.game.message('SKYFALL SLAM!')
     }
     if (event === 'roll' && this.p.set === 'Vanguard') {
       const p = this.p
@@ -746,9 +796,11 @@ export class CombatSystem {
     }
   }
   select(slot) {
-    if (slot > 5) return
+    if (slot > 6) return
     this.slot = slot
     this.p.weapon = this.bag?.[slot] ? slot : 1
+    this.p.extraJumps = slot === 6 && this.bag?.[6] ? 2 : 0
+    if (this.p.floor) this.p.refreshAirJumps()
     this.p.aim = this.drawing = false
     this.p.draw = 0
     this.p.attack = null
@@ -758,9 +810,9 @@ export class CombatSystem {
   parry() {
     if (!this.live || this.game.done || this.parryCool > 0 || this.guardTime > 0)
       return false
-    this.guardTime = 0.45
-    this.parryWindow = 0.22
-    this.parryCool = 0.85
+    this.guardTime = this.aegis ? 0.52 : 0.45
+    this.parryWindow = this.aegis ? 0.34 : 0.22
+    this.parryCool = this.aegis ? 0.45 : 0.85
     this.p.guarding = true
     this.drawing = this.p.aim = false
     this.p.draw = 0
@@ -827,12 +879,13 @@ export class CombatSystem {
       this.comboWindow = 1.15
       const a = attack(
         slot === 3 ? 'thrust' : 'slash',
-        0.11,
-        0.082,
-        slot === 3 ? 0.24 : 0.15,
+        slot === 6 ? 0.13 : 0.11,
+        slot === 6 ? 0.1 : 0.082,
+        slot === 3 ? 0.24 : slot === 6 ? 0.2 : 0.15,
       )
       a.step = step
       a.finisher = step === maxSteps - 1
+      a.heavy = slot === 6
       p.attack = a
       return
     }
@@ -840,6 +893,37 @@ export class CombatSystem {
       if (this.drawing) return
       const price = gear[names[slot]].flow
       if (this.flow < price) return this.game.message('Need ' + price + ' Flow')
+      if (slot === 6) {
+        if (p.action && p.action !== 'Wall run') return
+        this.flow -= price
+        this.cool = 0.48
+        if (p.floor) {
+          // Grounded Sky-Launch
+          p.vy = 13.5
+          p.floor = null
+          p.refreshAirJumps()
+          this.burst(position(p), new V(0, 1, 0), 0xffd966, 16)
+          this.waves.push({
+            friendly: true,
+            shape: halo(p.x, p.y + 0.15, p.z, flame),
+            radius: 0.2,
+            maxR: 4.8,
+            damage: 42 * power(this.ranks[6] || 1),
+            hit: new Set(),
+          })
+          sound('finisher')
+          this.game.message('SKY LAUNCH!')
+        } else {
+          // Airborne Meteoric Skyfall Slam
+          this.skyfall = true
+          p.skyfall = true
+          p.vy = -24
+          p.vx *= 0.35
+          p.vz *= 0.35
+          sound('throw')
+        }
+        return
+      }
       if (slot === 4) {
         if (p.action) return
         const dx = -sin(p.yaw),
@@ -919,10 +1003,19 @@ export class CombatSystem {
     const dir = cam.getWorldDirection(new V()),
       origin = position(this.p),
       blade = kind === 'slash',
+      sky = !!this.p.attack?.heavy,
       finisher = !!this.p.attack?.finisher,
-      reach = blade ? (finisher ? 3.25 : 2.95) : finisher ? 4.1 : 3.8
+      reach = sky
+        ? 4.35
+        : blade
+          ? finisher
+            ? 3.25
+            : 2.95
+          : finisher
+            ? 4.1
+            : 3.8
     const tip = origin.clone().addScaledVector(dir, reach)
-    sound(finisher ? 'finisher' : kind)
+    sound(sky || finisher ? 'finisher' : kind)
     for (const e of this.enemies) {
       const d = e.root.position
         .clone()
@@ -930,7 +1023,7 @@ export class CombatSystem {
         .sub(origin)
       if (
         d.length() > reach + enemyRadius(e) * 0.45 ||
-        d.clone().normalize().dot(dir) < (blade ? 0.24 : 0.52)
+        d.clone().normalize().dot(dir) < (sky ? -0.05 : blade ? 0.24 : 0.52)
       )
         continue
       let clear = true
@@ -940,13 +1033,13 @@ export class CombatSystem {
       }
       if (clear) {
         const zone =
-          hitAnatomicalZone(origin, tip, e, blade ? 0.34 : 0.22) || 'torso'
+          hitAnatomicalZone(origin, tip, e, sky ? 0.45 : blade ? 0.34 : 0.22) ||
+          'torso'
+        const base = sky ? 68 : blade ? 37 : 52
         const dmg =
-          (blade ? 37 : 52) *
-          (finisher ? 1.22 : 1) *
-          power(this.ranks[this.slot])
-        this.strike(e, dmg, dir, finisher ? 8.5 : 6, 0.1, zone)
-        this.freeze = finisher ? 0.062 : 0.045
+          base * (finisher ? 1.22 : 1) * power(this.ranks[this.slot] || 1)
+        this.strike(e, dmg, dir, sky ? 10.5 : finisher ? 8.5 : 6, 0.1, zone)
+        this.freeze = sky || finisher ? 0.062 : 0.045
       }
     }
   }
@@ -1168,6 +1261,17 @@ export class CombatSystem {
         .set(-(dir?.x || 0), 0, -(dir?.z || 0))
         .normalize()
         .multiplyScalar(7)
+    }
+    if (this.aegis) {
+      const p = this.p
+      this.waves.push({
+        friendly: true,
+        shape: halo(p.x, p.y + 0.12, p.z, glow),
+        radius: 0.2,
+        maxR: 5.2,
+        damage: 35,
+        hit: new Set(),
+      })
     }
     this.game.message('PERFECT PARRY · Riposte ready!')
   }
@@ -1539,6 +1643,7 @@ export class CombatSystem {
     }
     this.shots = this.shots.filter((s) => s.life > 0)
     for (const w of this.waves) {
+      const limit = w.maxR || radius
       w.radius += dt * 7.4
       w.shape.scale.setScalar(w.radius)
       const a = w.shape.position,
@@ -1548,16 +1653,18 @@ export class CombatSystem {
           const delta = e.root.position.clone().sub(a)
           if (
             !w.hit.has(e) &&
-            abs(delta.y) < 1.8 &&
-            delta.length() < w.radius + 0.3
+            abs(delta.y) < 2.2 &&
+            delta.length() < w.radius + 0.35
           ) {
             w.hit.add(e)
-            e.knock.copy(delta.normalize()).multiplyScalar(12)
-            e.stun = 1.5
+            const kn = delta.length() > 0.01 ? delta.normalize() : new V(0, 0, -1)
+            if (w.damage) this.strike(e, w.damage, kn, 11, 0.15, 'torso')
+            else e.knock.copy(kn).multiplyScalar(12)
+            e.stun = max(e.stun, 1.5)
           }
         }
       } else if (
-        d.length() <= radius &&
+        d.length() <= limit &&
         !w.hit &&
         abs(d.length() - w.radius) < 0.53 &&
         abs(p.y - a.y) < 0.49
@@ -1565,9 +1672,9 @@ export class CombatSystem {
         this.hurt(34, d.normalize())
         w.hit = true
       }
-      if (w.radius >= radius) dynamic.remove(w.shape)
+      if (w.radius >= limit) dynamic.remove(w.shape)
     }
-    this.waves = this.waves.filter((w) => w.radius < radius)
+    this.waves = this.waves.filter((w) => w.radius < (w.maxR || radius))
     if (this.enemies.every((e) => e.hp <= 0) && !this.game.done) {
       if (!this.delay) {
         this.delay = 3
@@ -1772,7 +1879,12 @@ export class CombatSystem {
       }
     }
     const text = this.bag.map((v, i) =>
-      i ? i + ' ' + names[i] + (i > 1 && !(i === 4 && v) ? ' ×' + v : '') : '',
+      i
+        ? i +
+          ' ' +
+          names[i] +
+          (i > 1 && !(i === 4 && v) && !(i === 6 && v) ? ' ×' + v : '')
+        : '',
     )
     if (
       this.signature !==

@@ -7,6 +7,9 @@ import {
   parkBlocks,
   school,
   trainingBlocks,
+  trainingItems,
+  trainingBeacons,
+  sanctuaryPlaza,
   route,
   drills,
   cam,
@@ -19,12 +22,26 @@ import { Builder, items } from './building.js'
 import { GhostSystem } from './ghost.js'
 import { settings } from './settings.js'
 const hudVec = new T.Vector3()
-drills.push([
-  'Inversion flow',
-  'Hold right click + C to enter a handstand. Balance for two seconds using A / D.',
-  -27,
-  trainingBlocks[3],
-])
+drills.push(
+  [
+    'Inversion flow',
+    'Hold right click + C to enter a handstand. Balance for two seconds using A / D.',
+    -27,
+    trainingBlocks[3],
+  ],
+  [
+    'Crawl, bounce & net',
+    'Press X to lie prone and crawl under the low duct. Hit the trampoline, then press E on the rope net and climb to the Sanctuary.',
+    -30.5,
+    trainingBlocks[3],
+  ],
+  [
+    'Proving Grounds',
+    'Open exploration! Press E at pedestals to test Double-Dash Spurs or the Skybreaker Blade, then discover all 5 glowing Beacons in any order.',
+    -50,
+    sanctuaryPlaza,
+  ],
+)
 export class Game {
   builder = new Builder()
   player = new Player((e, b) => this.event(e, b))
@@ -80,6 +97,19 @@ export class Game {
     this.time = this.next = 0
     this.running = this.done = false
     this.balanced = false
+    this.beaconsFound = new Set()
+    this.trainingRelic = ''
+    this.trainingSkyblade = false
+    if (this.training) {
+      for (const b of trainingBeacons) b.mat.color.set(0x48f5d6)
+    }
+    if (!this.adventure) {
+      const f = profiles.current.forge
+      this.player.maxDashCharges = f.relic === 'ZephyrSpurs' ? 2 : 1
+      this.player.dashCharges = this.player.maxDashCharges
+      this.player.extraJumps = 0
+      this.player.weapon = 1
+    }
     this.gates = this.builder.gates
     this.checkpoint = this.training
       ? { x: 0, y: drills[lesson][3].y, z: drills[lesson][2] }
@@ -160,6 +190,39 @@ export class Game {
     if (this.training && this.done)
       this.switch('Training', (this.lesson + 1) % drills.length)
   }
+  useTrainingPedestal() {
+    if (!this.training) return false
+    const p = this.player
+    const near = trainingItems.find(
+      (i) => Math.hypot(p.x - i.x, p.y - i.y, p.z - i.z) < 2.6,
+    )
+    if (!near) return false
+    if (near.id === 'ZephyrSpurs') {
+      this.trainingRelic = 'ZephyrSpurs'
+      p.maxDashCharges = 2
+      p.dashCharges = 2
+      audio.chime('egg')
+      this.message('Zephyr Twin-Spurs equipped · Double Side-Dash active!')
+    } else if (near.id === 'Skyblade') {
+      this.trainingSkyblade = true
+      p.weapon = 6
+      p.extraJumps = 2
+      p.refreshAirJumps()
+      audio.chime('record')
+      this.message('Skybreaker Odachi equipped · 3× Air-Jump Blade active!')
+    } else {
+      this.trainingRelic = ''
+      this.trainingSkyblade = false
+      p.maxDashCharges = 1
+      p.dashCharges = 1
+      p.weapon = 1
+      p.extraJumps = 0
+      p.refreshAirJumps()
+      audio.chime('start')
+      this.message('Relics cleared · Pure parkour mode')
+    }
+    return true
+  }
   event(e, b) {
     audio.movement(e, b)
     if (this.adventure) this.combat.movement(e)
@@ -185,7 +248,8 @@ export class Game {
         (this.lesson === 0 && e === 'Vault') ||
         (this.lesson === 1 && e === 'Climb' && b === trainingBlocks[1]) ||
         (this.lesson === 3 && e === 'Pull-up' && b === trainingBlocks[3]) ||
-        (this.lesson === 4 && this.balanced && e === 'flip')
+        (this.lesson === 4 && this.balanced && e === 'flip') ||
+        (this.lesson === 5 && e === 'land' && b === sanctuaryPlaza)
       )
         this.complete()
       if (this.lesson === 2 && e === 'land' && b === trainingBlocks[2]) {
@@ -303,6 +367,44 @@ export class Game {
         this.event('fail', 'Use E to climb the wall')
       if (this.lesson === 4 && p.y < 3)
         this.event('fail', 'Stay on the upper platform')
+      if (this.lesson === 5 && p.y < 2)
+        this.event('fail', 'Stay on the crawl & trampoline deck')
+    }
+    if (this.training) {
+      // Proving Grounds exploration beacons (active in Lesson 7 or if exploring freely)
+      for (const b of trainingBeacons) {
+        if (
+          !this.beaconsFound.has(b.id) &&
+          Math.hypot(p.x - b.x, p.z - b.z) < 1.8 &&
+          Math.abs(p.y - b.y) < 1.2
+        ) {
+          this.beaconsFound.add(b.id)
+          b.mat.color.set(0xffd266)
+          this.checkpoint = { x: b.x, y: b.y, z: b.z }
+          profiles.addEssence(10)
+          audio.chime(this.beaconsFound.size === trainingBeacons.length ? 'record' : 'checkpoint')
+          this.message(
+            'Beacon · ' +
+              b.name +
+              ' (' +
+              this.beaconsFound.size +
+              '/' +
+              trainingBeacons.length +
+              ') · +10 Essence',
+          )
+          if (
+            this.lesson === 6 &&
+            this.beaconsFound.size === trainingBeacons.length &&
+            !this.done
+          ) {
+            profiles.update({
+              medals: profiles.current.stats.medals | (1 << this.lesson),
+            })
+            this.message('All 5 Proving Grounds Beacons discovered! Keep exploring!')
+          }
+        }
+      }
+      if (this.lesson === 6 && p.y < 2) this.event('fail', 'Returned to last Beacon')
     }
   }
   hud(dt) {
@@ -315,16 +417,24 @@ export class Game {
     $('meter').style.width = Math.min(100, p.speed * 12.8) + '%'
     $('state').textContent = p.flight
       ? 'Flying'
-      : (p.frontTime > 0 ? 'Front flip' : p.action) ||
-        (!p.floor
-          ? 'Airborne'
-          : k.KeyC
-            ? 'Crouching'
-            : p.speed > 5
-              ? 'Sprinting'
-              : p.speed > 0.1
-                ? 'Moving'
-                : 'Grounded')
+      : p.action === 'Prone'
+        ? p.proneRoll > 0
+          ? 'Barrel roll'
+          : p.speed > 0.15
+            ? 'Crawling'
+            : 'Lying prone'
+        : p.action === 'Net'
+          ? 'Climbing net'
+          : (p.frontTime > 0 ? 'Front flip' : p.action) ||
+            (!p.floor
+              ? 'Airborne'
+              : k.KeyC
+                ? 'Crouching'
+                : p.speed > 5
+                  ? 'Sprinting'
+                  : p.speed > 0.1
+                    ? 'Moving'
+                    : 'Grounded')
     $('balance').hidden = p.action !== 'Handstand'
     $('needle').style.left = 50 + p.lean * 100 + '%'
     $('clock').textContent = this.time.toFixed(2) + ' s'
@@ -358,15 +468,36 @@ export class Game {
     }
     if (this.training) {
       const [title, tip] = drills[this.lesson]
-      $('lesson').textContent = 'LESSON  0' + (this.lesson + 1) + ' / 05'
-      $('name').textContent = title
+      $('lesson').textContent =
+        'LESSON  0' + (this.lesson + 1) + ' / 0' + drills.length
+      $('name').textContent =
+        this.lesson === 6
+          ? title + ' · ' + this.beaconsFound.size + '/' + trainingBeacons.length
+          : title
       $('tip').textContent = this.done
         ? 'Complete · Press Enter for ' +
-          (this.lesson === 4 ? 'the first lesson' : 'the next lesson')
+          (this.lesson === drills.length - 1
+            ? 'the first lesson'
+            : 'the next lesson')
         : this.balanced
           ? 'Exit with right click + C. Then hold right click and press Space to backflip.'
           : tip
-      if (!this.done) {
+      const tNow = performance.now() / 1000
+      for (const item of trainingItems) {
+        if (item.orb) {
+          item.orb.rotation.y = tNow * 2
+          item.orb.position.y = item.y + 1.45 + 0.12 * Math.sin(tNow * 3)
+        }
+      }
+      for (const b of trainingBeacons) {
+        b.crystal.rotation.y = tNow * 2.2
+        b.crystal.position.y = b.y + 1.35 + 0.14 * Math.sin(tNow * 2.8 + b.id)
+      }
+      const nearPed = trainingItems.find(
+        (i) => Math.hypot(p.x - i.x, p.y - i.y, p.z - i.z) < 2.6,
+      )
+      if (nearPed) cue = 'E · ' + nearPed.label
+      else if (!this.done) {
         if (this.lesson === 0 && p.z < -1) cue = 'Shift + W + E  ·  Vault'
         if (this.lesson === 1 && p.z < -6) cue = 'E  ·  Climb'
         if (this.lesson === 2 && p.z < -12.35)
@@ -375,10 +506,19 @@ export class Game {
           cue = p.floor ? 'Space  ·  Jump' : 'E  ·  Catch'
         if (this.lesson === 4 && p.action === 'Handstand')
           cue = this.balanced ? 'RMB + C  ·  Exit' : 'A / D  ·  Balance'
+        if (this.lesson === 5) {
+          if (p.z > -39.5) cue = 'X  ·  Lie prone & crawl under tunnel'
+          else if (p.z > -44) cue = 'Bounce on Trampoline · Hold Space for boost'
+          else cue = 'E  ·  Grab Rope Net & climb up'
+        }
       } else cue = 'Enter  ·  Continue'
     }
     if (p.action === 'Hanging')
       cue = 'A / D  ·  Shimmy     Space  ·  Pull up     C  ·  Drop'
+    else if (p.action === 'Net')
+      cue = 'W A S D  ·  Climb net     Look + Space  ·  Net leap     C  ·  Drop'
+    else if (p.action === 'Prone')
+      cue = 'W A S D  ·  Crawl     A×2 / D×2  ·  Barrel roll     X / Space  ·  Stand'
     else if (p.action === 'Wall run') cue = 'Space  ·  Wall kick'
     else if (p.action && p.action !== 'Handstand') cue = ''
     $('objective').textContent = obj
@@ -386,7 +526,15 @@ export class Game {
     $('cue').textContent = cue
     $('cue').hidden = !cue
     $('marker').hidden = true
-    $('dashFill').style.transform = 'scaleX(' + (1 - p.dashCooldown / 1.2) + ')'
+    const maxC = p.maxDashCharges || 1
+    const dashFrac =
+      maxC > 1
+        ? (p.dashCharges + (p.dashCharges < maxC ? 1 - p.dashCooldown / 1.05 : 0)) /
+          maxC
+        : 1 - p.dashCooldown / 1.2
+    $('dashFill').style.transform = 'scaleX(' + Math.max(0, Math.min(1, dashFrac)) + ')'
+    $('dashLabel').textContent =
+      maxC > 1 ? 'DASH ×' + p.dashCharges : 'DASH'
     if (this.mode === 'Hub') this.rooftop.hud(p)
     if (this.adventure && !this.manualControls)
       this.controls.hidden = !this.combat.delay

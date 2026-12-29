@@ -38,6 +38,28 @@ function model(b, parent, ghost, finish = false) {
     put(0, 3.45, 0, 3, 0.22, 0.25, accent)
     for (let i = -4; i <= 4; i++)
       put(i * 0.3, 3.45, 0.14, 0.16, 0.2, 0.04, finish ? white : dark)
+  } else if (b.kind === 10) {
+    // Vertical Rope Climbing Net (frame + woven criss-cross rope grid)
+    for (let s of [-1, 1]) {
+      put(s * (w / 2 - 0.08), h / 2, 0, 0.16, h, 0.22, dark)
+      put(0, s > 0 ? h - 0.08 : 0.08, 0, w, 0.16, 0.22, dark)
+    }
+    for (let rx = -w / 2 + 0.55; rx <= w / 2 - 0.55; rx += 0.58)
+      put(rx, h / 2, 0, 0.055, h - 0.2, 0.055, 0xd4a96a)
+    for (let ry = 0.5; ry <= h - 0.4; ry += 0.56)
+      put(0, ry, 0, w - 0.2, 0.055, 0.055, 0xd4a96a)
+    put(0, h - 0.02, 0, w, 0.06, 0.24, orange)
+  } else if (b.kind === 11) {
+    // Kinetic Spring Trampoline (dark frame, glowing bounce coils & pad)
+    for (let s of [-1, 1]) {
+      put(s * (w / 2 - 0.12), 0.16, 0, 0.24, 0.32, d, dark)
+      put(0, 0.16, s * (d / 2 - 0.12), w, 0.32, 0.24, dark)
+      put(s * (w / 2 - 0.06), 0.34, 0, 0.14, 0.04, d, 0x48f5d6)
+      put(0, 0.34, s * (d / 2 - 0.06), w, 0.04, 0.14, 0x48f5d6)
+    }
+    put(0, 0.28, 0, w - 0.42, 0.14, d - 0.42, 0x1e2b40)
+    put(0, 0.36, 0, w - 0.85, 0.025, d - 0.85, orange)
+    put(0, 0.37, 0, w - 1.5, 0.025, d - 1.5, 0x48f5d6)
   } else {
     put(
       0,

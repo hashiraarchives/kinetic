@@ -640,6 +640,9 @@ article select {
   width: 45px;
   background: #ffffff22;
 }
+#dashLabel {
+  font-style: normal;
+}
 .dash i {
   display: block;
   background: #74f7dc;

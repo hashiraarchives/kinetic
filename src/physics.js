@@ -58,6 +58,8 @@ export class Player {
   sensitivity = 1
   invertY = false
   baseFov = 80
+  maxDashCharges = 1
+  extraJumps = 0
   constructor(events) {
     this.event = events
     this.spawn({ x: 0, y: 0, z: 0 })
@@ -92,8 +94,15 @@ export class Player {
       carry: 0,
       landing: 0,
       doubleReady: true,
+      jumpsLeft: 1 + (this.extraJumps || 0),
+      dashCharges: this.maxDashCharges || 1,
       dashCooldown: 0,
+      dashChainLock: 0,
       dashTime: 0,
+      proneRoll: 0,
+      proneRollDir: 0,
+      netTurn: 0,
+      bounceCount: 0,
       turnDelta: 0,
       pose: null,
       stride: 0,
@@ -116,9 +125,60 @@ export class Player {
       1.48,
     )
   }
+  refreshAirJumps() {
+    this.doubleReady = true
+    this.jumpsLeft = 1 + (this.extraJumps || 0)
+  }
+  toggleProne(blocks = []) {
+    if (this.flight) return false
+    if (this.action === 'Prone') {
+      // Check overhead clearance before rising out of prone
+      const blockedLow = blocks.some(
+        (b) =>
+          !(b.h <= 0.16) &&
+          inside(b, this.x, this.z, 0.2) &&
+          bottom(b) >= this.y + 0.45 &&
+          bottom(b) < this.y + 1.32,
+      )
+      if (blockedLow) {
+        this.event('toast', 'Low clearance · Stay prone')
+        return false
+      }
+      this.action = ''
+      this.proneRoll = 0
+      this.impact = 0.25
+      return true
+    }
+    if (!this.floor || this.action) return false
+    this.action = 'Prone'
+    this.age = 0
+    this.proneRoll = 0
+    this.proneRollDir = 0
+    this.vx *= 0.35
+    this.vz *= 0.35
+    this.event('prone')
+    return true
+  }
   dash(side, forward) {
+    if (this.action === 'Prone') {
+      if (this.proneRoll > 0 || !side || this.dashChainLock > 0) return false
+      const maxC = this.maxDashCharges || 1
+      if (this.dashCharges <= 0 && this.dashCooldown > 1e-6) return false
+      this.proneRoll = 0.42
+      this.proneRollDir = Math.sign(side)
+      this.dashCharges = max(0, (this.dashCharges || 1) - 1)
+      if (this.dashCooldown <= 1e-6) this.dashCooldown = maxC > 1 ? 1.05 : 1.2
+      this.dashChainLock = 0.18
+      this.event('roll')
+      return true
+    }
+    const maxC = this.maxDashCharges || 1
+    const canDash =
+      maxC > 1
+        ? this.dashCharges > 0 && this.dashChainLock <= 1e-6
+        : this.dashCooldown <= 1e-6
     if (
-      this.dashCooldown > 1e-6 ||
+      !canDash ||
       !hypot(side, forward) ||
       [
         'Vault',
@@ -128,6 +188,7 @@ export class Player {
         'Handstand',
         'Roll',
         'Cartwheel',
+        'Net',
       ].includes(this.action)
     )
       return false
@@ -136,15 +197,15 @@ export class Player {
       z = (-forward * cos(this.yaw) - side * sin(this.yaw)) / len
     this.exitSpeed = max(this.speed, 2.8)
     const along = this.vx * x + this.vz * z
-    this.vx =
-      x * (this.set === 'Windrunner' ? 15.8 : 12.8) +
-      (this.vx - x * along) * 0.48
-    this.vz =
-      z * (this.set === 'Windrunner' ? 15.8 : 12.8) +
-      (this.vz - z * along) * 0.48
+    const burst =
+      this.set === 'Windrunner' ? 15.8 : maxC > 1 ? 14.2 : 12.8
+    this.vx = x * burst + (this.vx - x * along) * 0.48
+    this.vz = z * burst + (this.vz - z * along) * 0.48
     if (this.action === 'Wall run') this.action = ''
     this.dashTime = 0.128
-    this.dashCooldown = 1.2
+    this.dashCharges = max(0, (this.dashCharges || 1) - 1)
+    if (this.dashCooldown <= 1e-6) this.dashCooldown = maxC > 1 ? 1.05 : 1.2
+    this.dashChainLock = 0.18
     this.event('dash')
     return true
   }
@@ -173,7 +234,8 @@ export class Player {
     this.face = this.yaw
   }
   grab(b, { nx, nz, gap }, action) {
-    if (action === 'Hanging' || action === 'Climb') this.doubleReady = true
+    if (action === 'Hanging' || action === 'Climb' || action === 'Net')
+      this.refreshAirJumps()
     this.frontTime = 0
     this.edge = b
     this.nx = nx
@@ -190,6 +252,12 @@ export class Player {
       this.z = this.grip.z + nz * 0.4
       this.y = b.y - 1.97
       this.event('hang', b)
+    } else if (action === 'Net') {
+      this.x = this.grip.x + nx * 0.34
+      this.z = this.grip.z + nz * 0.34
+      this.y = clamp(this.y, bottom(b), b.y - 0.65)
+      this.netTurn = 0
+      this.event('net', b)
     }
     this.beginPath()
   }
@@ -301,6 +369,18 @@ export class Player {
         return true
       }
       if (f.gap < 0 || f.gap > 1.32 || this.y + 1.6 < bottom(b)) continue
+      // Vertical Climbing Rope Net (kind 10 with height > 0.5)
+      if (
+        b.kind === 10 &&
+        (b.h ?? 12) > 0.5 &&
+        k.KeyE &&
+        f.gap < 0.72 &&
+        this.y < b.y - 0.12 &&
+        f.toward > 0.25
+      ) {
+        this.grab(b, f, 'Net')
+        return true
+      }
       if (
         b.kind === 6 &&
         !this.floor &&
@@ -311,7 +391,7 @@ export class Player {
       ) {
         if (k.KeyE && this.sprint && abs(f.toward) < 0.7 && this.speed > 3) {
           this.wall = b
-          this.doubleReady = true
+          this.refreshAirJumps()
           this.frontTime = 0
           this.action = 'Wall run'
           this.event('Wall run')
@@ -359,7 +439,19 @@ export class Player {
     )
     const yawChange = this.turnDelta
     this.turnDelta = 0
-    this.dashCooldown = max(0, this.dashCooldown - dt)
+    const maxC = this.maxDashCharges || 1
+    if (this.dashCharges > maxC) this.dashCharges = maxC
+    this.dashChainLock = max(0, (this.dashChainLock || 0) - dt)
+    if (this.dashCooldown > 0) {
+      this.dashCooldown = max(0, this.dashCooldown - dt)
+      if (this.dashCooldown <= 1e-6) {
+        this.dashCharges = min(maxC, (this.dashCharges || 0) + 1)
+        if (this.dashCharges < maxC) this.dashCooldown = 1.05
+      }
+    } else if (this.dashCharges < maxC) {
+      this.dashCharges = maxC
+    }
+    this.proneRoll = max(0, (this.proneRoll || 0) - dt)
     if (
       this.dashTime > 0 &&
       this.dashTime <= dt &&
@@ -394,8 +486,83 @@ export class Player {
       } else if (this.age >= 2 && this.age - dt < 2) this.event('balance')
       return
     }
+    if (this.action === 'Net') {
+      const b = this.edge
+      if (!b || !blocks.includes(b)) {
+        this.action = ''
+        return
+      }
+      if (k.KeyC) {
+        this.action = ''
+        this.cool = 0.35
+        this.vy = -1
+        return
+      }
+      this.netTurn = Math.atan2(sin(this.yaw - this.face), cos(this.yaw - this.face))
+      if (this.jump > 0) {
+        this.jump = 0
+        this.action = ''
+        this.cool = 0.25
+        const away = abs(this.netTurn) > 1.05
+        const lx = away ? -sin(this.yaw) : this.nx
+        const lz = away ? -cos(this.yaw) : this.nz
+        this.vx = lx * (away ? 6.8 : 5.6)
+        this.vz = lz * (away ? 6.8 : 5.6)
+        this.vy = 7.8
+        this.refreshAirJumps()
+        this.event('toast', 'Net leap')
+        return
+      }
+      const climbSpd = this.sprint ? 4.4 : 3.2
+      const latSpd = this.sprint ? 3.4 : 2.5
+      const slide = side * dt * latSpd * Math.sign(cos(this.netTurn) || 1)
+      if (this.nz) {
+        this.x = this.grip.x = clamp(
+          this.x + this.nz * slide,
+          b.x - b.w / 2 + 0.22,
+          b.x + b.w / 2 - 0.22,
+        )
+      }
+      if (this.nx) {
+        this.z = this.grip.z = clamp(
+          this.z - this.nx * slide,
+          b.z - b.d / 2 + 0.22,
+          b.z + b.d / 2 - 0.22,
+        )
+      }
+      this.y += fw * climbSpd * dt
+      if (this.y >= b.y - 0.55 && fw > 0) {
+        this.action = 'Pull-up'
+        this.beginPath()
+        return
+      }
+      if (this.y <= bottom(b) + 0.04 && fw < 0) {
+        this.y = bottom(b)
+        this.action = ''
+        this.cool = 0.25
+        return
+      }
+      this.y = clamp(this.y, bottom(b), b.y - 0.55)
+      if (abs(fw) > 0 || abs(side) > 0) {
+        this.stride += dt * climbSpd
+        if (this.stride > 0.9) {
+          this.stride = 0
+          this.event('step', b)
+        }
+      }
+      return
+    }
+    if (this.action === 'Prone') {
+      if (!this.floor) {
+        this.action = ''
+        this.proneRoll = 0
+      } else if (this.jump > 0) {
+        this.jump = 0
+        this.toggleProne(blocks)
+      }
+    }
     if (this.floor) {
-      this.doubleReady = true
+      this.refreshAirJumps()
       this.grace = 0.1
       this.airTime = 0
       this.wall = null
@@ -435,14 +602,18 @@ export class Player {
           this.cool = 0.29
           this.event('toast', 'Wall kick')
         } else if (this.doubleReady && this.airTime > 0 && this.jump > 0) {
-          this.doubleReady = false
+          this.jumpsLeft = max(0, (this.jumpsLeft || 1) - 1)
+          this.doubleReady = this.jumpsLeft > 0
           this.jump = 0
           this.frontTime = 0.54
+          const skyBoost = (this.extraJumps || 0) > 0 ? 1.2 : 1
           this.vy =
-            (this.set === 'Windrunner' ? 8.2 : 7.15) * (1 - this.weight * 0.021)
-          this.vx -= sin(this.yaw) * 1.15
-          this.vz -= cos(this.yaw) * 1.15
-          this.event('double')
+            (this.set === 'Windrunner' ? 8.2 : 7.15) *
+            skyBoost *
+            (1 - this.weight * 0.021)
+          this.vx -= sin(this.yaw) * (skyBoost > 1 ? 1.85 : 1.15)
+          this.vz -= cos(this.yaw) * (skyBoost > 1 ? 1.85 : 1.15)
+          this.event(skyBoost > 1 ? 'skyjump' : 'double')
         }
       }
     }
@@ -450,17 +621,24 @@ export class Player {
       ? this.sprint
         ? 14
         : 7
-      : k.KeyC && this.floor
-        ? 2
-        : this.sprint
-          ? 8.35
-          : 4.65
+      : this.action === 'Prone'
+        ? this.sprint
+          ? 2.6
+          : 1.8
+        : k.KeyC && this.floor
+          ? 2
+          : this.sprint
+            ? 8.35
+            : 4.65
     let scale =
         (rate * (this.surge > 0 ? 1.38 : 1) * (1 - this.weight * 0.036)) /
         max(1, hypot(fw, side)),
       dx = (side * cos(this.yaw) - fw * sin(this.yaw)) * scale,
       dz = (-fw * cos(this.yaw) - side * sin(this.yaw)) * scale
-    if (this.action === 'Cartwheel' || this.action === 'Roll') {
+    if (this.action === 'Prone' && this.proneRoll > 0) {
+      this.vx = this.proneRollDir * cos(this.face) * 4.1
+      this.vz = -this.proneRollDir * sin(this.face) * 4.1
+    } else if (this.action === 'Cartwheel' || this.action === 'Roll') {
       const cart = this.action === 'Cartwheel'
       if (cart) {
         this.vx = this.dir * cos(this.face) * 2.75
@@ -512,9 +690,10 @@ export class Player {
           if (stop && this.speed < 0.07) this.vx = this.vz = 0
         }
       }
-      if (!this.action) {
+      if (!this.action || this.action === 'Prone') {
         let turn = this.yaw - this.face
-        this.face += Math.atan2(sin(turn), cos(turn)) * min(1, dt * 18)
+        const turnRate = this.action === 'Prone' ? 7 : 18
+        this.face += Math.atan2(sin(turn), cos(turn)) * min(1, dt * turnRate)
       }
     }
     if (this.action === 'Backflip')
@@ -562,7 +741,13 @@ export class Player {
       }
     }
     const head =
-      this.action === 'Roll' ? 1.18 : crouch ? 1.35 : 1.86
+      this.action === 'Prone'
+        ? 0.52
+        : this.action === 'Roll'
+          ? 1.18
+          : crouch
+            ? 1.35
+            : 1.86
     let x = this.x + this.vx * dt,
       z = this.z + this.vz * dt,
       y = prev + this.vy * dt
@@ -717,9 +902,21 @@ export class Player {
     this.z = z
     this.y = y
     if (this.floor) {
-      this.doubleReady = true
+      this.refreshAirJumps()
       this.frontTime = 0
       const b = this.floor
+      // Kinetic Trampoline (kind 11): elastic vertical boost unless holding C to dampen
+      if (b.kind === 11 && !this.flight && !this.keys.KeyC) {
+        const boost = this.keys.Space || this.jump > 0 ? 1.18 : 1
+        this.vy = clamp(max(13.2, -this.vy * 1.15) * boost, 13.2, 23)
+        this.floor = null
+        this.jump = 0
+        this.grace = 0
+        this.action = ''
+        this.bounceCount = (this.bounceCount || 0) + 1
+        this.event('bounce', b)
+        return
+      }
       if (!last && !this.flight) {
         this.impact = min(1, -this.vy / 8)
         if (-this.vy > 3) {
@@ -735,7 +932,9 @@ export class Player {
         if (this.action === 'Wall run') this.action = ''
         if (
           (this.vy < -13.8 || (this.vy < -10.65 && this.brace > 0)) &&
-          b.kind !== 7
+          b.kind !== 7 &&
+          b.kind !== 11 &&
+          !this.skyfall
         ) {
           if (!this.keys.KeyC && !this.brace)
             return this.event('fail', 'Heavy landing · Hold C to roll')

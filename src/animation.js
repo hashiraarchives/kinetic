@@ -113,6 +113,44 @@ function pose(dt, p, elapsed) {
       fore.rotation.x = 0
     }
   }
+  if (a === 'Prone') {
+    const crawl = min(1, speed() / 1.8)
+    const rollU = p.proneRoll > 0 ? 1 - p.proneRoll / 0.42 : 0
+    hip.position.y = 0.24
+    hip.rotation.set(
+      -pi / 2 + 0.08,
+      0,
+      p.proneRoll > 0 ? -p.proneRollDir * 2 * pi * rollU : 0,
+    )
+    torso.rotation.x = 0.34 // head lifted forward while lying/crawling
+    const crawlPhase = phase * 0.85
+    for (const { s, thigh, shin, arm, fore } of limbs) {
+      const cyc = s * sin(crawlPhase) * crawl
+      thigh.rotation.x = -0.1 + max(0, cyc) * 0.65
+      thigh.rotation.z = s * (0.14 + max(0, cyc) * 0.32)
+      shin.rotation.x = -0.25 - max(0, cyc) * 0.85
+      arm.rotation.x = 2.15 + cyc * 0.62
+      arm.rotation.z = s * (0.42 + abs(cyc) * 0.18)
+      fore.rotation.x = 0.72 + max(0, -cyc) * 0.55
+    }
+  }
+  if (a === 'Net') {
+    const climbMove = min(1, hypot(+!!p.keys.KeyW - !!p.keys.KeyS, +!!p.keys.KeyD - !!p.keys.KeyA))
+    const netCycle = elapsed * 7.5 * climbMove
+    hip.position.y = 0.92
+    hip.rotation.set(0.08, 0, 0)
+    torso.rotation.x = -0.12
+    torso.rotation.y = clamp(p.netTurn || 0, -1.1, 1.1) * 0.55
+    for (const { s, thigh, shin, arm, fore } of limbs) {
+      const cyc = s * sin(netCycle) * climbMove
+      arm.rotation.x = 2.35 + cyc * 0.55
+      arm.rotation.z = s * 0.38
+      fore.rotation.x = 0.45 - cyc * 0.3
+      thigh.rotation.x = 0.58 - cyc * 0.55
+      thigh.rotation.z = s * 0.22
+      shin.rotation.x = -0.82 + cyc * 0.45
+    }
+  }
   if (a === 'Wall run') hip.rotation.z = 0.22 * sin(t * 8)
 }
 export function renderView(p, dt, time, first, blocks) {
@@ -127,7 +165,12 @@ export function renderView(p, dt, time, first, blocks) {
   let { x, y, z, yaw, pitch } = p
   let focus = new V(
     x,
-    y + (first ? 1.62 : 2.03) - (p.keys.KeyC && p.floor ? 0.38 : 0),
+    y +
+      (p.action === 'Prone'
+        ? first
+          ? 0.42
+          : 1.05
+        : (first ? 1.62 : 2.03) - (p.keys.KeyC && p.floor ? 0.38 : 0)),
     z,
   )
   let back = new V(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
@@ -209,7 +252,7 @@ function blend(p, dt) {
 function limbClearance(p, blocks) {
   if (
     !blocks?.length ||
-    ['Vault', 'Hanging', 'Climb', 'Pull-up', 'Roll', 'Handstand'].includes(
+    ['Vault', 'Hanging', 'Climb', 'Pull-up', 'Roll', 'Handstand', 'Prone', 'Net'].includes(
       p.action,
     )
   )

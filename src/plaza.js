@@ -259,8 +259,42 @@ export function construct(hub, blocks) {
       part(mx + s * (mw / 2 - 0.08), 0.145, mz, 0.12, 0.02, md, mint)
     }
   }
+  const addTrampoline = (tx, ty, tz, tw = 3.2, td = 3.2) => {
+    blocks.push({ x: tx, y: ty + 0.36, z: tz, w: tw, d: td, h: 0.36, kind: 11 })
+    for (const s of [-1, 1]) {
+      part(tx + s * (tw / 2 - 0.14), ty + 0.18, tz, 0.28, 0.36, td, dark)
+      part(tx, ty + 0.18, tz + s * (td / 2 - 0.14), tw, 0.36, 0.28, dark)
+      part(tx + s * (tw / 2 - 0.08), ty + 0.36, tz, 0.12, 0.04, td, mint)
+      part(tx, ty + 0.36, tz + s * (td / 2 - 0.08), tw, 0.04, 0.12, mint)
+    }
+    part(tx, ty + 0.29, tz, tw - 0.45, 0.14, td - 0.45, 0x1d293e)
+    part(tx, ty + 0.37, tz, tw - 0.9, 0.025, td - 0.9, trim)
+    part(tx, ty + 0.38, tz, tw - 1.7, 0.025, td - 1.7, mint)
+  }
+  const addNet = (nx, ny, nz, nw, nh, nd) => {
+    blocks.push({ x: nx, y: ny + nh, z: nz, w: nw, d: nd, h: nh, kind: 10 })
+    const alongX = nw >= nd
+    for (const s of [-1, 1]) {
+      if (alongX) {
+        part(nx + s * (nw / 2 - 0.09), ny + nh / 2, nz, 0.18, nh, 0.24, dark)
+        part(nx, ny + (s > 0 ? nh - 0.09 : 0.09), nz, nw, 0.18, 0.24, dark)
+      } else {
+        part(nx, ny + nh / 2, nz + s * (nd / 2 - 0.09), 0.24, nh, 0.18, dark)
+        part(nx, ny + (s > 0 ? nh - 0.09 : 0.09), nz, 0.24, 0.18, nd, dark)
+      }
+    }
+    const span = alongX ? nw : nd
+    for (let u = -span / 2 + 0.55; u <= span / 2 - 0.55; u += 0.6) {
+      if (alongX) part(nx + u, ny + nh / 2, nz, 0.055, nh - 0.2, 0.055, 0xd4a96a)
+      else part(nx, ny + nh / 2, nz + u, 0.055, nh - 0.2, 0.055, 0xd4a96a)
+    }
+    for (let v = 0.5; v <= nh - 0.4; v += 0.6) {
+      if (alongX) part(nx, ny + v, nz, nw - 0.2, 0.055, 0.055, 0xd4a96a)
+      else part(nx, ny + v, nz, 0.055, 0.055, nd - 0.2, 0xd4a96a)
+    }
+  }
 
-  // 1. East Wing — Wall-Run Canyon, Sky-Bridge & Lookout Belvedere
+  // 1. East Wing — Wall-Run Canyon, Sky-Bridge, Climbing Net & Trampoline
   slab(37, 1.2, 10, 4, 4, 1.2)
   slab(37, 2.4, 4, 4, 4, 2.4)
   slab(37, 3.6, -2, 4, 4, 3.6)
@@ -285,15 +319,21 @@ export function construct(hub, blocks) {
   }
   slab(45, 5.4, -2, 6, 6, 5.4, slate)
   slab(45, 7.2, 8, 5.5, 5.5, 7.2, slate)
+  addNet(41.95, 0, 8, 0.26, 7.2, 4.4)
   slab(45, 8.8, 16, 6, 6, 8.8, slate)
+  addTrampoline(38.5, 0, 16.5, 3.4, 3.4)
   part(45, 11.2, 16, 0.24, 4.8, 0.24, trim)
   mesh(new T.OctahedronGeometry(0.65), mint, 45, 13.9, 16, hub, false)
   label(hub, 'WALL-RUN CANYON', 45, 10.6, 13, 6.2, '#7dfcff')
   addMat(45, 23, 4.5, 4.5)
   anchors.push([45, 5.4, -2], [45, 7.2, 8], [45, 8.8, 16], [42, 0, 22])
 
-  // 2. West Wing — Vault Rail Gauntlet, Precision Spire & Sky Sanctuary
+  // 2. West Wing — Vault Rail Gauntlet, Precision Spire, Trampoline & Crawl Tunnel
   for (const rz of [14, 8, 2]) addRail(-38.5, rz, 4, 0.16)
+  // Low Crawl Archway along West Promenade (0.95 m clearance — press X to lie & crawl under!)
+  slab(-25.5, 1.85, 10, 4.6, 4.4, 0.9, slate) // bottom at 0.95 m
+  for (const s of [-1, 1]) part(-25.5 + s * 2.1, 0.48, 10, 0.4, 0.96, 4.4, stone)
+  label(hub, 'X · CRAWL ARCH', -25.5, 2.55, 7.75, 4.6, '#7dfcff')
   const spire = [
     [-44, 1.4, 14],
     [-47.5, 2.8, 10],
@@ -307,6 +347,7 @@ export function construct(hub, blocks) {
     anchors.push([px, py, pz])
   }
   slab(-45, 9.8, -13, 7, 7, 9.8, slate)
+  addTrampoline(-38.5, 0, -13, 3.4, 3.4)
   for (const dx of [-2.8, 2.8])
     for (const dz of [-2.8, 2.8])
       part(-45 + dx, 11.6, -13 + dz, 0.35, 3.6, 0.35, stone)
@@ -315,9 +356,10 @@ export function construct(hub, blocks) {
   addMat(-45, -21, 4.5, 4.5)
   anchors.push([-45, 9.8, -13], [-42, 0, -24], [-38.5, 0, 18])
 
-  // 3. South Wing — Colosseum Sparring Courtyard & Practice Pells
+  // 3. South Wing — Colosseum Sparring Courtyard, Trampoline & Practice Pells
   arch(0, 27, 10, 8.5)
   label(hub, 'SPARRING YARD', 0, 7.3, 25.9, 6.2, '#ffcf80', Math.PI)
+  addTrampoline(0, 0, 31.5, 3.2, 3.2)
   for (const rad of [4.2, 8.6])
     mesh(
       new T.TorusGeometry(rad, 0.065, 5, 48),

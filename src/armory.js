@@ -5,6 +5,9 @@ const marks = {
   Bow: 'M5 3Q21 3 21 19ZM4 20L17 7M10 7H17V14',
   Spear: 'M3 21L16 8M13 5L21 3L19 11L13 5M5 15L9 19',
   Blade: 'M3 21L8 16M4 12L12 20M6 14L15 5L21 3L19 9L10 18',
+  Skyblade: 'M2 22L8 16M4 13L11 20M7 15L19 3L22 2L21 5L9 17M14 5L19 10',
+  ZephyrSpurs: 'M3 16C7 10 12 8 20 8M5 20C9 15 14 13 21 13M14 4L20 8L15 11',
+  AegisCharm: 'M12 2L20 6V12C20 17 16 20 12 22C8 20 4 17 4 12V6ZM12 7V17M8 12H16',
   Windrunner: 'M12 21L2 11V4L12 9L22 4V11ZM2 10L12 15L22 10',
   Vanguard: 'M12 2L21 6V13L12 22L3 13V6ZM12 3V21M4 10H20',
   Shadowstalker: 'M2 12L6 4L12 2L18 4L22 12L12 22ZM5 12L10 14M19 12L14 14',
@@ -14,8 +17,8 @@ export function armory({ el, btn, menu, resume, panel }) {
   const summary = el('div', '')
   summary.className = 'forgeSummary'
   el('b', '◆ ' + hunt.essence + ' Essence', summary)
-  el('span', 'Earn Essence from monsters and Mystery Eggs.', summary)
-  el('p', 'Equip one weapon and one armor set for your next hunt.')
+  el('span', 'Earn Essence from monsters, Mystery Eggs & Training Beacons.', summary)
+  el('p', 'Equip one weapon, one armor set, and one relic (relics also work in Hub & Training).')
   const action = (id, buy) => {
     if (forge(profiles, id, buy)) playCombatSfx(buy ? 'loot' : 'hit')
     menu('forge')
@@ -23,7 +26,7 @@ export function armory({ el, btn, menu, resume, panel }) {
   for (const [id, item] of Object.entries(gear)) {
     const rank = f.levels[id] || 0,
       price = costOf(id, rank),
-      worn = [f.weapon, f.armor].includes(id)
+      worn = [f.weapon, f.armor, f.relic].includes(id)
     const row = el('div', '')
     row.className = 'forgeRow'
     const icon = el('span', '', row)
