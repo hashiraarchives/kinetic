@@ -251,14 +251,27 @@ export class CloudService {
     if (body !== null) reqHeaders['Content-Type'] = 'application/json'
 
     let res
+    const controller =
+      typeof AbortController === 'function' ? new AbortController() : null
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), 12000)
+      : null
+    timeoutId?.unref?.()
     try {
       res = await fetchFn(this.url + path, {
         method,
         headers: reqHeaders,
         body: body !== null ? JSON.stringify(body) : undefined,
+        signal: controller?.signal,
       })
-    } catch {
-      throw Error('Could not reach Kinetic Cloud. Check your connection.')
+    } catch (e) {
+      throw Error(
+        e?.name === 'AbortError'
+          ? 'Kinetic Cloud timed out. Please try again.'
+          : 'Could not reach Kinetic Cloud. Check your connection.',
+      )
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId)
     }
     const text = await res.text()
     let data = null

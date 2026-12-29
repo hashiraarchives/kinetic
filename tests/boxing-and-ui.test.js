@@ -202,5 +202,39 @@ test('4-hit Boxing combo (Jab, Cross, Hook, Uppercut), boxing kinematics, Advent
   for (let f = 0; f < 20; f++) g.step(1 / 60)
   assert(foe.hp < hpBefore, 'Unarmed boxing punch should damage Colosseum enemy in reach')
 
+  // 6. Regression test: restoring a cloud profile with <15 remaining Hub eggs never crashes HUD/frame on reload!
+  const { profiles } = await import('../src/profileService.js')
+  g.switch('Hub')
+  assert.equal(g.rooftop.eggs.filter((e) => e.root.visible).length, 15)
+  profiles.applyCloudProfile(
+    {
+      name: 'Jor',
+      outfit: { top: '#ff6125' },
+      hunt: {
+        ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        found: 2,
+        total: 2,
+        essence: 54,
+        theme: 'Classic',
+        title: '',
+        trail: '',
+      },
+      forge: { armor: '', relic: 'ZephyrSpurs', levels: { ZephyrSpurs: 1 }, weapon: '' },
+      stats: { best: 0, roof: 0, wave: 3, kills: 13, score: 2460, medals: 0, seconds: 95 },
+      courses: [],
+    },
+    { id: 'test-uid', email: 'jor@example.com' },
+  )
+  // Even BEFORE applyActiveProfile(), hud() & step() must not throw on shrunk egg batch!
+  assert.doesNotThrow(() => {
+    g.step(1 / 60)
+    g.hud(1 / 60)
+  })
+  // After applyActiveProfile(), exactly 13 eggs are visible and ZephyrSpurs relic is active
+  g.applyActiveProfile()
+  assert.equal(g.rooftop.eggs.filter((e) => e.root.visible).length, 13)
+  assert.equal(g.player.maxDashCharges, 2)
+  profiles.guest()
+
   net.disconnect(true)
 })

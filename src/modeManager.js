@@ -197,6 +197,20 @@ export class Game {
     this.controls.hidden = !this.controls.hidden
     this.manualControls = true
   }
+  applyActiveProfile() {
+    if (!this.adventure) {
+      const f = profiles.current.forge
+      this.player.maxDashCharges = f.relic === 'ZephyrSpurs' ? 2 : 1
+      this.player.dashCharges = Math.min(
+        this.player.maxDashCharges,
+        Math.max(this.player.dashCharges || 0, this.player.maxDashCharges),
+      )
+    }
+    if (this.mode === 'Hub') {
+      this.rooftop.enter(true)
+    }
+    this.broadcastState(true)
+  }
   switch(mode, lesson = 0, custom = false) {
     this.mode = mode
     this.manualControls = false

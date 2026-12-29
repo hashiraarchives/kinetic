@@ -104,6 +104,7 @@ export class ProfileService {
   cloudEmail = ''
   cloudUserId = ''
   cloudClient = cloud
+  _authEpoch = 0
 
   constructor(cloudClient = cloud) {
     this.cloudClient = cloudClient
@@ -120,6 +121,7 @@ export class ProfileService {
     return JSON.parse(localStorage.getItem(this.key(name)) || 'null')
   }
   guest() {
+    this._authEpoch++
     this.auth = null
     this.mode = 'guest'
     this.cloudEmail = ''
@@ -167,6 +169,7 @@ export class ProfileService {
     this.mode = 'local'
     this.cloudEmail = ''
     this.cloudUserId = ''
+    this._authEpoch++
     return profile
   }
   applyCloudProfile(cloudData, user) {
@@ -251,7 +254,9 @@ export class ProfileService {
     return true
   }
   async restoreCloudSession(hash = '') {
+    const epoch = this._authEpoch
     const res = await this.cloudClient.restoreSession(hash)
+    if (epoch !== this._authEpoch) return null
     if (res?.profile) {
       return this.applyCloudProfile(res.profile, res.user)
     }

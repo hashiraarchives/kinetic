@@ -587,34 +587,20 @@ let last = performance.now(),
   lastUser = '',
   lastOnline = ''
 function frame(now) {
-  const dt = Math.min(0.2, (now - last) / 1000)
-  last = now
-  adaptQuality(dt)
-  audio.update(game)
-  game.chat.step(dt)
-  game.housing.step(dt)
-  const onlineSig = net.onlineCount() + ':' + net.status
-  if (onlineSig !== lastOnline) {
-    lastOnline = onlineSig
-    $('online').textContent = String(net.onlineCount())
-    $('social').classList?.toggle('local', net.status !== 'online')
-  }
-  if (game.page === 'events') {
-    cam.position.set(3, 3.55, 6.7)
-    cam.lookAt(1.6, 2.75, 16)
-    cam.updateMatrixWorld()
-    r.render(scene, cam, false)
-  } else if (game.page === 'wardrobe') {
-    elapsed += dt
-    portrait.armor = game.player.armor
-    portrait.expr = game.player.expr
-    const groups = [hub, park, school, arena, game.builder.root, game.ghost.mesh.root, remoteRoot],
-      before = groups.map((g) => g.visible)
-    groups.forEach((g) => (g.visible = false))
-    portrait(elapsed)
-    r.render(scene, cam, false)
-    groups.forEach((g, i) => (g.visible = before[i]))
-  } else if (!game.paused) {
+  requestAnimationFrame(frame)
+  try {
+    const dt = Math.min(0.2, (now - last) / 1000)
+    last = now
+    adaptQuality(dt)
+    audio.update(game)
+    game.chat.step(dt)
+    game.housing.step(dt)
+    const onlineSig = net.onlineCount() + ':' + net.status
+    if (onlineSig !== lastOnline) {
+      lastOnline = onlineSig
+      $('online').textContent = String(net.onlineCount())
+      $('social').classList?.toggle('local', net.status !== 'online')
+    }
     const userLabel =
       profiles.current.name === 'Guest'
         ? 'Guest · Sign in'
@@ -623,24 +609,42 @@ function frame(now) {
       lastUser = userLabel
       $('user').textContent = userLabel
     }
-    elapsed += dt
-    for (let left = dt; left > 0 && !game.paused; left -= 1 / 120)
-      game.step(Math.min(left, 1 / 120))
-    renderView(game.player, dt, elapsed, game.first, game.blocks)
-    updateRemoteAvatars(game, dt, elapsed)
-    game.broadcastState()
-    controls()
-    game.hud(dt)
-    r.render(
-      scene,
-      cam,
-      game.player.speed > 0.05 ||
-        game.player.action ||
-        !game.player.floor ||
-        document.pointerLockElement === canvas,
-    )
+    if (game.page === 'events') {
+      cam.position.set(3, 3.55, 6.7)
+      cam.lookAt(1.6, 2.75, 16)
+      cam.updateMatrixWorld()
+      r.render(scene, cam, false)
+    } else if (game.page === 'wardrobe') {
+      elapsed += dt
+      portrait.armor = game.player.armor
+      portrait.expr = game.player.expr
+      const groups = [hub, park, school, arena, game.builder.root, game.ghost.mesh.root, remoteRoot],
+        before = groups.map((g) => g.visible)
+      groups.forEach((g) => (g.visible = false))
+      portrait(elapsed)
+      r.render(scene, cam, false)
+      groups.forEach((g, i) => (g.visible = before[i]))
+    } else if (!game.paused) {
+      elapsed += dt
+      for (let left = dt; left > 0 && !game.paused; left -= 1 / 120)
+        game.step(Math.min(left, 1 / 120))
+      renderView(game.player, dt, elapsed, game.first, game.blocks)
+      updateRemoteAvatars(game, dt, elapsed)
+      game.broadcastState()
+      controls()
+      game.hud(dt)
+      r.render(
+        scene,
+        cam,
+        game.player.speed > 0.05 ||
+          game.player.action ||
+          !game.player.floor ||
+          document.pointerLockElement === canvas,
+      )
+    }
+  } catch (err) {
+    console.error('Frame error:', err)
   }
-  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
 window.addEventListener('beforeunload', (e) => {
@@ -667,6 +671,9 @@ if (typeof location !== 'undefined') {
           game.builder.load(cloudProfile.courses[0].json)
         } catch {}
       }
+      game.applyActiveProfile()
+      $('user').textContent = '☁ ' + cloudProfile.name
+      lastUser = '☁ ' + cloudProfile.name
       game.chat.push(
         '',
         '☁ Signed in globally as ' + cloudProfile.name + ' · Cloud sync active!',

@@ -91,7 +91,9 @@ export class HubActivities {
             : ''
     const h = profiles.current.hunt
     for (const id of h.ids) {
-      const d = distance(p, anchors[id])
+      const pos = anchors[id]
+      if (!pos) continue
+      const d = distance(p, pos)
       if (d < 0.98) {
         const got = gather(profiles, id, anchors.length)
         this.arrange()
@@ -168,9 +170,17 @@ export class HubActivities {
       run = this.race
     updateSigns(cam)
     this.eggs.forEach(({ root, star }, i) => {
-      if (!root.visible) return
-      const pos = anchors[h.ids[i]],
-        t = this.time + i * 2
+      const id = h.ids[i]
+      const pos = id != null ? anchors[id] : null
+      if (!pos) {
+        root.visible = false
+        return
+      }
+      if (!root.visible) {
+        root.visible = true
+        root.position.set(...pos)
+      }
+      const t = this.time + i * 2
       root.position.y = pos[1] + 0.8 + 0.119 * Math.sin(t * 2.5)
       root.rotation.y = t * 1.4
       star.scale.setScalar(
