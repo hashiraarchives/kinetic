@@ -6,6 +6,7 @@ import { Player } from '../src/physics.js'
 
 function installDomStub() {
   const map = {}
+  const selectors = {}
   const storage = new Map()
   function el() {
     return {
@@ -48,7 +49,9 @@ function installDomStub() {
         return (map[k] ??= el())
       },
       createElement: el,
-      querySelector: el,
+      querySelector(sel) {
+        return (selectors[sel] ??= el())
+      },
       addEventListener() {},
       body: el(),
     },
@@ -57,7 +60,9 @@ function installDomStub() {
     innerWidth: 1440,
     devicePixelRatio: 1,
     onresize: null,
-    requestAnimationFrame() {},
+    requestAnimationFrame(fn) {
+      globalThis.__frameFn = fn
+    },
     localStorage: {
       setItem(k, v) {
         storage.set(k, String(v))
@@ -275,4 +280,30 @@ test('Creative undo/redo, speedrun ghosts, Buckler parry/reflect, 3-hit combos, 
   assert(anchors.length >= 90, `Expected >=90 expanded Hub anchors, got ${anchors.length}`)
   const freshSettings = new SettingsService()
   assert.equal(freshSettings.data.fov, 80)
+
+  // 12. Welcome popup stays stable across animation frames and dismisses cleanly on click
+  const prevLoc = globalThis.location
+  globalThis.location = { hash: '' }
+  try {
+    g.menu('welcome')
+    assert.equal(g.paused, true)
+    assert.equal(map.overlay.hidden, false)
+    const panelChildren = document.querySelector('article').children
+    assert(panelChildren.length > 0)
+    const enterBtn = panelChildren.find((n) => n.textContent === 'Enter Central Hub')
+    assert.ok(enterBtn, 'Welcome panel should render Enter Central Hub button')
+    // Running real animation frame while welcome is open must NOT rebuild the panel
+    assert.equal(typeof globalThis.__frameFn, 'function')
+    globalThis.__frameFn(performance.now())
+    assert.strictEqual(
+      document.querySelector('article').children.find((n) => n.textContent === 'Enter Central Hub'),
+      enterBtn,
+      'Welcome button DOM node must persist across frames so clicks register',
+    )
+    enterBtn.onclick()
+    assert.equal(g.paused, false, 'Clicking Enter Central Hub should unpause game')
+    assert.equal(map.overlay.hidden, true, 'Clicking Enter Central Hub should hide overlay')
+  } finally {
+    globalThis.location = prevLoc
+  }
 })

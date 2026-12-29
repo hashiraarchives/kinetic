@@ -522,23 +522,6 @@ function frame(now) {
     )
   }
   requestAnimationFrame(frame)
-window.addEventListener('beforeunload', (e) => {
-  if (game.builder.dirty && game.builder.pieces.length) {
-    e.preventDefault()
-    e.returnValue = ''
-  }
-})
-if (typeof location !== 'undefined') {
-  const shared = decodeCourseHash(location.hash)
-  if (shared) {
-    try {
-      game.builder.load(shared)
-      menu('shared')
-    } catch {}
-  } else if (!settings.data.welcomed) {
-    menu('welcome')
-  }
-}
 }
 requestAnimationFrame(frame)
 window.addEventListener('beforeunload', (e) => {
