@@ -203,6 +203,7 @@ export function bind(canvas, game) {
   canvas.addEventListener(
     'wheel',
     (e) => {
+      if (game.chatting) return
       e.preventDefault()
       if (game.adventure && !game.paused)
         game.select(1 + ((game.combat.slot - 1 + Math.sign(e.deltaY) + 6) % 6))

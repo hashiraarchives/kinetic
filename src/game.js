@@ -13,7 +13,7 @@ import { items, encodeCourseHash } from './building.js'
 import { decodeCourseHash } from './course.js'
 import { settings, settingsPanel } from './settings.js'
 import { socialPanel } from './chat.js'
-import { net, decodeRoomHash } from './netService.js'
+import { net, decodeRoomHash, decodeHouseHash } from './netService.js'
 import { remoteRoot, updateRemoteAvatars } from './remoteAvatars.js'
 
 const art = [
@@ -337,7 +337,7 @@ function menu(page, msg = '') {
       'Press E on Rope Climbing Nets to scramble freely with WASD, look over your shoulder to turn, and press Space for a directional Net Leap.',
       'Step onto Kinetic Trampolines to launch high into the air (hold Space for extra height, or hold C to dampen and stop).',
       'Equip Relics in the Hub Forge or on Training Proving Grounds pedestals: Zephyr Twin-Spurs grant Double Side-Dash, Skybreaker Odachi grants 3× Air-Jumps & Skyfall Slam, and Aegis Seal boosts Buckler Parries.',
-      'Press T to open live room chat (or / for commands like /room, /pvp, /who). Press G H J K L N for 3D facial expressions. Press P for Multiplayer rooms, PVP & Co-op PVE.',
+      'Press T to open scrollable chat (Up/Down history, Tab autocomplete). Hypixel commands: /p create|invite|accept|warp, /pc <msg>, /msg <user> <msg>, /r <msg>, /warp creative|hub|colosseum, /house create, /visit <code>.',
       'In Creative use 1–9, 0 (Rope Net), - (Trampoline), or scroll. Right click places, left click removes, Q rotates, Z/Y undo/redo.',
     ])
       el('p', line)
@@ -390,8 +390,76 @@ function menu(page, msg = '') {
         'First gate starts the run. Second gate finishes it. Name a course to save it. Drafts autosave on this device.',
       )
       const title = el('input', '')
-      title.placeholder = 'Course name'
+      title.placeholder = 'Course / House name'
       title.maxLength = 36
+      const h = game.housing
+      const hBar = grid()
+      if (h.active) {
+        el(
+          'p',
+          'Live House ' +
+            h.active.code +
+            ' · "' +
+            h.active.title +
+            '" · Co-Build ' +
+            (h.active.cobuild ? 'ON' : 'OFF'),
+        )
+        btn(
+          'Copy House link (' + h.active.code + ')',
+          async () => {
+            const base =
+              typeof location !== 'undefined'
+                ? location.origin + location.pathname
+                : ''
+            const url = net.houseUrl(h.active.code, base)
+            try {
+              await navigator.clipboard.writeText(url)
+              menu('pause', 'Copied House link for ' + h.active.code + '!')
+            } catch {
+              menu('pause', 'Code: ' + h.active.code + ' · ' + url)
+            }
+          },
+          hBar,
+          true,
+        )
+        if (h.active.isHost)
+          btn(
+            'Co-Build: ' + (h.active.cobuild ? 'ON' : 'OFF'),
+            () => {
+              h.toggleCobuild()
+              menu('pause')
+            },
+            hBar,
+          )
+        if (net.party?.leaderId === net.id)
+          btn(
+            'Warp Party Here',
+            () => {
+              game.chat.submit('/p warp', true)
+              menu('pause', 'Warped party to House ' + h.active.code + '!')
+            },
+            hBar,
+          )
+        btn(
+          h.active.isHost ? 'Close House' : 'Leave House',
+          () => {
+            h.close()
+            menu('pause', 'Returned to #plaza.')
+          },
+          hBar,
+        )
+      } else {
+        btn(
+          'Host Live House (Get Code)',
+          () => {
+            const active = h.host(title.value.trim() || 'My Kinetic House')
+            menu('pause', 'House open! Share code: ' + active.code)
+          },
+          hBar,
+          true,
+        )
+        btn('Browse / Join House', () => menu('social'), hBar)
+      }
       const g = grid()
       btn(
         'Save locally',
@@ -508,6 +576,7 @@ function frame(now) {
   adaptQuality(dt)
   audio.update(game)
   game.chat.step(dt)
+  game.housing.step(dt)
   const onlineSig = net.onlineCount() + ':' + net.status
   if (onlineSig !== lastOnline) {
     lastOnline = onlineSig
@@ -566,16 +635,28 @@ window.addEventListener('beforeunload', (e) => {
   }
 })
 if (typeof location !== 'undefined') {
+  const houseCode = decodeHouseHash(location.hash)
   const room = decodeRoomHash(location.hash) || 'plaza'
-  net.connect(room)
-  game.chat.push('', 'Connected to room #' + room + ' · Press T to chat, P for Social/PVP', true)
-  const shared = decodeCourseHash(location.hash)
-  if (shared) {
-    try {
-      game.builder.load(shared)
-      menu('shared')
-    } catch {}
-  } else if (!settings.data.welcomed) {
-    menu('welcome')
+  if (houseCode) {
+    settings.set('welcomed', true)
+    game.housing.visit(houseCode, false)
+  } else {
+    net.connect(room)
+    game.chat.push(
+      '',
+      'Connected to #' +
+        room +
+        ' · Press T for chat & commands (/p, /msg, /warp creative, /house create, /visit, /help)',
+      'sys',
+    )
+    const shared = decodeCourseHash(location.hash)
+    if (shared) {
+      try {
+        game.builder.load(shared)
+        menu('shared')
+      } catch {}
+    } else if (!settings.data.welcomed) {
+      menu('welcome')
+    }
   }
 }

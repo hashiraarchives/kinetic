@@ -22,6 +22,7 @@ import { Builder, items } from './building.js'
 import { GhostSystem } from './ghost.js'
 import { settings } from './settings.js'
 import { ChatSystem } from './chat.js'
+import { HousingSystem } from './housing.js'
 import { net } from './netService.js'
 import { EXPRESSIONS } from './avatarRenderer.js'
 const hudVec = new T.Vector3()
@@ -61,6 +62,7 @@ export class Game {
     this.rooftop = new HubActivities(this)
     this.ghost = new GhostSystem()
     this.chat = new ChatSystem(this)
+    this.housing = new HousingSystem(this)
     this.player.expr = 'neutral'
     settings.apply(this)
     this.switch('Hub')
@@ -222,6 +224,8 @@ export class Game {
   }
   edit(place) {
     if (!this.creative || this.builder.slot === 1) return
+    if (!this.housing.canEdit())
+      return this.message('Guest mode · Host must enable /house cobuild to edit')
     this.builder.aim(cam, this.player)
     let info = this.builder.edit(place)
     if (info) return this.message(info)
@@ -231,6 +235,7 @@ export class Game {
       this.checkpoint = { x: 0, y: 0, z: 0 }
     if (this.player.edge && !this.blocks.includes(this.player.edge))
       this.player.action = ''
+    this.housing.broadcastEdit()
     if (place && this.builder.slot === 9)
       this.message(
         this.gates.length === 1 ? 'Start gate placed' : 'Finish gate placed',
@@ -238,6 +243,8 @@ export class Game {
   }
   undoRedo(redo = false) {
     if (!this.creative) return
+    if (!this.housing.canEdit())
+      return this.message('Guest mode · Host must enable /house cobuild to edit')
     const info = redo ? this.builder.redo() : this.builder.undo()
     this.blocks = this.builder.blocks
     this.gates = this.builder.gates
@@ -245,6 +252,7 @@ export class Game {
       this.checkpoint = { x: 0, y: 0, z: 0 }
     if (this.player.edge && !this.blocks.includes(this.player.edge))
       this.player.action = ''
+    this.housing.broadcastEdit()
     this.message(info)
   }
   advance() {
@@ -505,10 +513,14 @@ export class Game {
     if (this.mode === 'Hub' && !this.rooftop.race.active) obj = 'Central Plaza'
     if (this.creative) {
       this.builder.aim(cam, p)
+      const houseTag = this.housing.active
+        ? 'House ' + this.housing.active.code + ' · '
+        : ''
       obj =
-        slot === 1
+        houseTag +
+        (slot === 1
           ? 'Test course'
-          : this.builder.pieces.length + ' / 400 pieces'
+          : this.builder.pieces.length + ' / 400 pieces')
       $('item').textContent =
         slot === 1
           ? 'Empty hands · Parkour'

@@ -997,24 +997,36 @@ article:has(.forgeSummary) {
   position: absolute;
   left: var(--pad);
   bottom: calc(var(--pad) + 122px);
-  width: min(390px, 44vw);
+  width: min(440px, 48vw);
   display: grid;
   gap: 6px;
   pointer-events: none;
-  z-index: 20;
+  z-index: 25;
   transition: opacity 0.35s ease;
 }
 #chatWrap.idle #chatLog {
-  opacity: 0.38;
+  opacity: 0.42;
 }
 #chatWrap.open {
   pointer-events: auto;
 }
+#chatWrap.open #chatLog {
+  pointer-events: auto;
+  opacity: 1;
+  background: #0d1220b8;
+  border: 1px solid #ffffff1c;
+  border-radius: 10px;
+  padding: 6px;
+}
 #chatLog {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 4px;
-  max-height: 170px;
-  overflow: hidden;
+  max-height: 215px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ff824788 transparent;
   transition: opacity 0.35s ease;
 }
 .chatLine {
@@ -1022,9 +1034,10 @@ article:has(.forgeSummary) {
   border: 1px solid #ffffff1a;
   border-radius: 8px;
   padding: 5px 10px;
-  font: 12px/1.38 inter;
+  font: 12px/1.4 inter;
   color: #eef2fa;
   word-break: break-word;
+  flex-shrink: 0;
 }
 .chatLine strong {
   color: #ff9c5a;
@@ -1032,6 +1045,52 @@ article:has(.forgeSummary) {
 .chatLine.sys {
   color: #8cece0;
   border-color: #58f0d633;
+}
+.chatLine.party {
+  color: #93c8ff;
+  border-color: #52a4ff55;
+  background: #10203ad9;
+}
+.chatLine.party strong {
+  color: #66b8ff;
+}
+.chatLine.dm {
+  color: #f6a8ff;
+  border-color: #e478ff55;
+  background: #281235d9;
+}
+.chatLine.dm strong {
+  color: #f47fff;
+}
+.chatLine.housing {
+  color: #ffe08a;
+  border-color: #ffc84755;
+  background: #281f10d9;
+}
+.chatLine.err {
+  color: #ff9b8a;
+  border-color: #ff584755;
+}
+.chatActs {
+  display: inline-flex;
+  gap: 5px;
+  margin-left: 7px;
+  vertical-align: middle;
+}
+.chatActBtn {
+  display: inline-flex;
+  min-height: 20px;
+  padding: 1px 8px;
+  font-size: 11px;
+  border-radius: 5px;
+  background: #ff8247;
+  color: #141926;
+  font-weight: 700;
+  border: 0;
+}
+.chatActBtn:hover {
+  background: #ffa46e;
+  color: #101420;
 }
 #chatEmotes {
   display: flex;

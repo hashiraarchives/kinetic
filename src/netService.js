@@ -111,6 +111,19 @@ export function decodeRoomHash(hash) {
   return m ? sanitizeRoom(m[1]) : null
 }
 
+export function sanitizeHouseCode(raw) {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 12)
+}
+
+export function decodeHouseHash(hash) {
+  if (typeof hash !== 'string') return null
+  const m = hash.match(/(?:^|[#&])house=([a-zA-Z0-9-]{3,12})/)
+  return m ? sanitizeHouseCode(m[1]) : null
+}
+
 function makeId() {
   const bytes = new Uint8Array(6)
   if (globalThis.crypto?.getRandomValues) crypto.getRandomValues(bytes)
@@ -127,6 +140,7 @@ export class NetService {
   listeners = new Map()
   ws = null
   bc = null
+  dirBc = null
   brokerIndex = 0
   reconnectTimer = null
   pingTimer = null
@@ -136,6 +150,10 @@ export class NetService {
   lastSend = 0
   lastSig = ''
   closed = false
+  party = null // { id, leaderId, leaderName, members: Map<id, name> }
+  pendingInvite = null // { partyId, leaderId, leaderName, expires }
+  lastDmPeer = null // { id, name }
+  houses = new Map() // live community Housing directory: code -> { code, title, host, hostId, pieces, playable, cobuild, players, lastSeen }
 
   on(event, fn) {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set())
@@ -163,10 +181,20 @@ export class NetService {
     if (typeof BroadcastChannel === 'function') {
       try {
         this.bc = new BroadcastChannel('kinetic.room.v2.' + this.room)
+        this.bc.unref?.()
         this.bc.onmessage = (e) => {
           if (e.data?.ch && e.data?.msg) this.receive(e.data.ch, e.data.msg)
         }
       } catch {}
+      if (!this.dirBc) {
+        try {
+          this.dirBc = new BroadcastChannel('kinetic.housing.dir.v2')
+          this.dirBc.unref?.()
+          this.dirBc.onmessage = (e) => {
+            if (e.data?.msg) this.receive('dir', e.data.msg)
+          }
+        } catch {}
+      }
     }
 
     if (typeof WebSocket === 'function' && typeof location !== 'undefined') {
@@ -205,6 +233,7 @@ export class NetService {
       for (const pkt of packets) {
         if (pkt.type === 'connack') {
           ws.send(encodeMqttSubscribe(1, this.topic('+')))
+          ws.send(encodeMqttSubscribe(2, 'kinetic/v2/housing/dir'))
           this.status = 'online'
           this.emit('status', this.status)
           clearInterval(this.pingTimer)
@@ -212,7 +241,10 @@ export class NetService {
             if (ws.readyState === 1) ws.send(new Uint8Array([0xc0, 0x00]))
           }, 20000)
         } else if (pkt.type === 'publish') {
-          const ch = pkt.topic.split('/').pop()
+          const ch =
+            pkt.topic === 'kinetic/v2/housing/dir'
+              ? 'dir'
+              : pkt.topic.split('/').pop()
           try {
             const msg = JSON.parse(pkt.payload)
             this.receive(ch, msg)
@@ -255,6 +287,12 @@ export class NetService {
       } catch {}
       this.bc = null
     }
+    if (sendLeave && this.dirBc) {
+      try {
+        this.dirBc.close()
+      } catch {}
+      this.dirBc = null
+    }
     this.peers.clear()
     this.status = 'offline'
     this.emit('status', this.status)
@@ -262,6 +300,21 @@ export class NetService {
 
   publish(ch, payload) {
     const msg = { ...payload, id: this.id, seq: ++this.seq }
+    if (ch === 'dir') {
+      if (this.dirBc) {
+        try {
+          this.dirBc.postMessage({ msg })
+        } catch {}
+      }
+      if (this.ws && this.ws.readyState === 1) {
+        try {
+          this.ws.send(
+            encodeMqttPublish('kinetic/v2/housing/dir', JSON.stringify(msg)),
+          )
+        } catch {}
+      }
+      return
+    }
     if (this.bc) {
       try {
         this.bc.postMessage({ ch, msg })
@@ -323,7 +376,73 @@ export class NetService {
       if (msg.targetId === this.id) this.emit('pvpParry', msg)
     } else if (ch === 'pveDmg') {
       this.emit('pveDmg', msg)
+    } else if (ch === 'dm') {
+      if (msg.targetId === this.id) {
+        this.lastDmPeer = {
+          id: msg.id,
+          name: String(msg.from || 'Runner').slice(0, 24),
+        }
+        this.emit('dm', {
+          id: msg.id,
+          from: this.lastDmPeer.name,
+          text: String(msg.text || '').slice(0, 140),
+        })
+      }
+    } else if (ch === 'party') {
+      this.emit('party', msg)
+    } else if (ch === 'house') {
+      this.emit('house', msg)
+    } else if (ch === 'dir') {
+      const code = sanitizeHouseCode(msg.code)
+      if (!code) return
+      if (msg.closed) {
+        this.houses.delete(code)
+      } else {
+        this.houses.set(code, {
+          code,
+          title: String(msg.title || 'Creative Course').slice(0, 36),
+          host: String(msg.host || 'Runner').slice(0, 24),
+          hostId: msg.id,
+          pieces: Number(msg.pieces) || 0,
+          playable: !!msg.playable,
+          cobuild: !!msg.cobuild,
+          players: Number(msg.players) || 1,
+          lastSeen: now,
+        })
+      }
+      this.emit('dir', this.houses)
     }
+  }
+
+  findPeer(query) {
+    const q = String(query || '').trim().toLowerCase()
+    if (!q) return null
+    for (const peer of this.peers.values()) {
+      if ((peer.name || '').toLowerCase() === q) return peer
+    }
+    for (const peer of this.peers.values()) {
+      if ((peer.name || '').toLowerCase().startsWith(q)) return peer
+    }
+    return null
+  }
+
+  sendDm(targetId, from, text) {
+    const clean = String(text || '').trim().slice(0, 140)
+    if (!clean || !targetId) return false
+    this.publish('dm', { targetId, from, text: clean })
+    return true
+  }
+
+  sendParty(payload) {
+    this.publish('party', payload)
+  }
+
+  sendHouse(payload) {
+    this.publish('house', payload)
+  }
+
+  advertiseHouse(info) {
+    this.publish('dir', info)
   }
 
   sendState(state, force = false) {
@@ -376,6 +495,13 @@ export class NetService {
         this.emit('leave', peer)
       }
     }
+    for (const [code, h] of this.houses) {
+      if (now - h.lastSeen > 22000) this.houses.delete(code)
+    }
+  }
+
+  houseUrl(code, base = '') {
+    return base + '#house=' + sanitizeHouseCode(code)
   }
 
   onlineCount() {
