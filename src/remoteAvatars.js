@@ -1,5 +1,5 @@
 import { T, group, scene, cam, $ } from './world.js'
-import { createAvatarRig } from './avatarRenderer.js'
+import { createAvatarRig, applyBoxingPose } from './avatarRenderer.js'
 import { net } from './netService.js'
 
 const { sin, cos, atan2, min, max, hypot, PI } = Math
@@ -34,6 +34,7 @@ function ensureAvatar(peer) {
       z: peer.z || 0,
       face: peer.face || 0,
       phase: 0,
+      boxing: 0,
     }
     avatars.set(peer.id, entry)
   }
@@ -204,6 +205,14 @@ export function updateRemoteAvatars(game, dt, elapsed) {
         limbs[0].arm.rotation.x = 1.16 - draw * 0.53
         limbs[0].fore.rotation.x = 0.32 + draw * 0.83
         limbs[0].arm.rotation.z = 0.54
+      }
+    } else if (a !== 'Prone' && a !== 'Net') {
+      const boxTarget = peer.boxing || peer.punch ? 1 : 0
+      entry.boxing +=
+        (boxTarget - entry.boxing) *
+        (1 - Math.exp(-dt * (boxTarget ? 18 : 9)))
+      if (entry.boxing > 0.01 || peer.punch) {
+        applyBoxingPose(limbs, torso, hip, peer.punch, entry.boxing, elapsed)
       }
     }
     if (guarding || parry > 0.05) {

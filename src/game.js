@@ -78,7 +78,7 @@ function controls() {
     rows.push(
       ['E', 'Pick up / vault'],
       ['Q / F', 'Buckler parry'],
-      ['1', 'Acrobatics'],
+      ['1', 'Hands · Boxing (LMB)'],
       ['2', 'Bow · hold LMB'],
       ['3', 'Spear · 2-hit / RMB'],
       ['4', 'Gladius · 3-hit / RMB'],
@@ -98,6 +98,7 @@ function controls() {
     )
   else
     rows.push(
+      ['LMB', 'Boxing combo'],
       ['E', 'Vault / net / grab'],
       ['C', 'Tuck / roll'],
       ['RMB Space', 'Backflip'],
@@ -346,7 +347,7 @@ function menu(page, msg = '') {
       'Click the world to capture the mouse. Esc releases it. V changes view. B toggles hints.',
       'Sprint into a rail with E. Face a wall and hold E to climb, or grab a ledge in the air. Face outward at an edge and press E to hang.',
       'A / D shimmy. Space pulls up or kicks off a wall. Sprint along a panel in the air with E to wall-run. C drops, crouches, tucks or rolls on impact.',
-      'With empty hands hold right click and tap Space, A / D or C to flip, cartwheel or toggle handstand. Balance with A / D.',
+      'With empty hands left click to throw a 4-hit boxing combo (Jab → Cross → Hook → Uppercut), or hold right click and tap Space, A / D or C to flip, cartwheel or toggle handstand.',
       'Press X on the ground to lie prone and crawl under low tunnels. Double-tap A or D while prone to barrel-roll sideways. Press X or Space to stand.',
       'Press E on Rope Climbing Nets to scramble freely with WASD, look over your shoulder to turn, and press Space for a directional Net Leap.',
       'Step onto Kinetic Trampolines to launch high into the air (hold Space for extra height, or hold C to dampen and stop).',
@@ -555,7 +556,8 @@ $('file').onchange = async (e) => {
 }
 $('hubInfo').onclick = () => menu('events')
 $('social').onclick = () => menu('social')
-$('profile').onclick = () => menu('profile')
+$('profile').onclick = () =>
+  menu(profiles.current.name === 'Guest' ? 'login' : 'profile')
 game.menu = menu
 game.resume = () => (game.done && game.play ? menu('finish') : resume())
 $('pause').onclick = () => menu('pause')

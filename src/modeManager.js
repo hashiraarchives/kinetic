@@ -25,6 +25,65 @@ import { ChatSystem } from './chat.js'
 import { HousingSystem } from './housing.js'
 import { net } from './netService.js'
 import { EXPRESSIONS } from './avatarRenderer.js'
+import { remoteHitboxes } from './remoteAvatars.js'
+
+export const BOXING_COMBO = [
+  {
+    kind: 'jab',
+    label: 'Left Jab',
+    hand: 0,
+    a: 0.042,
+    s: 0.095,
+    r: 0.108,
+    dmg: 14,
+    force: 3.6,
+    kick: [-0.22, 0.14],
+  },
+  {
+    kind: 'cross',
+    label: 'Right Cross',
+    hand: 1,
+    a: 0.058,
+    s: 0.105,
+    r: 0.125,
+    dmg: 20,
+    force: 5.4,
+    kick: [0.34, 0.18],
+  },
+  {
+    kind: 'hook',
+    label: 'Left Hook',
+    hand: 0,
+    a: 0.072,
+    s: 0.105,
+    r: 0.135,
+    dmg: 24,
+    force: 6.5,
+    kick: [-0.46, 0.2],
+  },
+  {
+    kind: 'uppercut',
+    label: 'Right Uppercut',
+    hand: 1,
+    a: 0.082,
+    s: 0.115,
+    r: 0.155,
+    dmg: 32,
+    force: 8.4,
+    kick: [0.24, 0.56],
+  },
+]
+const PUNCH_BLOCKED_ACTIONS = new Set([
+  'Hanging',
+  'Climb',
+  'Pull-up',
+  'Vault',
+  'Roll',
+  'Prone',
+  'Net',
+  'Handstand',
+  'Cartwheel',
+])
 const hudVec = new T.Vector3()
 drills.push(
   [
@@ -57,6 +116,9 @@ export class Game {
   stepIndex = 0
   selfBubble = ''
   selfBubbleUntil = 0
+  punchCombo = 0
+  punchWindow = 0
+  punchCool = 0
   constructor() {
     this.combat = new CombatSystem(this)
     this.rooftop = new HubActivities(this)
@@ -109,6 +171,15 @@ export class Game {
         attack: p.attack
           ? { kind: p.attack.kind, phase: p.attack.phase, step: p.attack.step || 0 }
           : null,
+        punch: p.punch
+          ? {
+              kind: p.punch.kind,
+              phase: p.punch.phase,
+              progress: Math.round((p.punch.progress || 0) * 100) / 100,
+              step: p.punch.step || 0,
+            }
+          : null,
+        boxing: (p.boxingStance || 0) > 0,
         expr: p.expr || 'neutral',
         hp: this.adventure ? this.combat.hp : 100,
         pvp: !!net.pvp,
@@ -393,6 +464,7 @@ export class Game {
     }
     if (this.adventure) this.combat.vaultTarget()
     p.step(dt, this.blocks)
+    this.stepPunch(dt)
     if (this.adventure) this.combat.step(dt)
     if (this.mode === 'Hub') {
       this.rooftop.step(dt, p)
@@ -476,6 +548,170 @@ export class Game {
       if (this.lesson === 6 && p.y < 2) this.event('fail', 'Returned to last Beacon')
     }
   }
+  punch() {
+    const p = this.player
+    if (
+      this.paused ||
+      this.done ||
+      this.chatting ||
+      this.punchCool > 0 ||
+      PUNCH_BLOCKED_ACTIONS.has(p.action)
+    )
+      return null
+    if (
+      p.punch &&
+      !(p.punch.phase === 'recovery' && p.punch.progress > 0.32)
+    )
+      return null
+    const step =
+      this.punchWindow > 0 ? (this.punchCombo + 1) % BOXING_COMBO.length : 0
+    const move = BOXING_COMBO[step]
+    this.punchCombo = step
+    this.punchWindow = 0.95
+    this.punchCool = 0.13
+    p.boxingStance = 1.25
+    p.face = p.yaw
+    p.punch = {
+      ...move,
+      step,
+      phase: 'anticipation',
+      age: 0,
+      progress: 0,
+      hitDone: false,
+    }
+    this.broadcastState(true)
+    return p.punch
+  }
+  stepPunch(dt) {
+    const p = this.player
+    this.punchWindow = Math.max(0, this.punchWindow - dt)
+    this.punchCool = Math.max(0, this.punchCool - dt)
+    if (p.boxingStance > 0) p.boxingStance = Math.max(0, p.boxingStance - dt)
+    const a = p.punch
+    if (!a) return
+    if (PUNCH_BLOCKED_ACTIONS.has(p.action)) {
+      p.punch = null
+      return
+    }
+    a.age += dt
+    const t1 = a.a,
+      t2 = a.a + a.s,
+      t3 = t2 + a.r
+    if (a.age < t1) {
+      a.phase = 'anticipation'
+      a.progress = a.age / t1
+    } else if (a.age < t2) {
+      a.phase = 'strike'
+      a.progress = (a.age - t1) / a.s
+      if (!a.hitDone) {
+        a.hitDone = true
+        this.resolvePunchHit(a)
+      }
+    } else if (a.age < t3) {
+      a.phase = 'recovery'
+      a.progress = (a.age - t2) / a.r
+    } else {
+      a.phase = 'done'
+      a.progress = 1
+      p.punch = null
+    }
+  }
+  resolvePunchHit(move) {
+    const p = this.player
+    audio.playCombatSfx(move.kind)
+    p.camKick = { x: move.kick[0] * 0.45, y: move.kick[1] * 0.45 }
+    const origin = new T.Vector3(p.x, p.y + 1.48, p.z)
+    const cp = Math.cos(p.pitch)
+    const dir = new T.Vector3(
+      -Math.sin(p.yaw) * cp,
+      -Math.sin(p.pitch),
+      -Math.cos(p.yaw) * cp,
+    ).normalize()
+
+    // 1. Colosseum enemies when unarmed in Adventure
+    if (this.adventure && this.combat.enemies.length) {
+      if (this.combat.punchMelee(move, origin, dir)) {
+        audio.playCombatSfx('punchHit')
+        return 'enemy'
+      }
+    }
+
+    // 2. Multiplayer peers (PVP boxing strike or friendly sparring impact!)
+    const reach = move.kind === 'jab' ? 2.55 : move.kind === 'cross' ? 2.8 : 2.65
+    const tip = origin.clone().addScaledVector(dir, reach)
+    for (const peer of net.peers.values()) {
+      if (peer.mode !== this.mode) continue
+      const zones = remoteHitboxes(peer)
+      let hitZone = null
+      let hitCenter = null
+      for (const z of zones) {
+        const ab = tip.clone().sub(origin)
+        const lenSq = ab.lengthSq()
+        const t =
+          lenSq > 1e-8
+            ? Math.max(0, Math.min(1, z.center.clone().sub(origin).dot(ab) / lenSq))
+            : 0
+        const closest = origin.clone().addScaledVector(ab, t)
+        const rad = z.radius + 0.28
+        if (closest.distanceToSquared(z.center) <= rad * rad) {
+          hitZone = z.zone
+          hitCenter = z.center
+          break
+        }
+      }
+      if (hitZone) {
+        audio.playCombatSfx('punchHit')
+        p.camKick = { x: move.kick[0], y: move.kick[1] }
+        p.punchImpact = {
+          x: hitCenter.x,
+          y: hitCenter.y,
+          z: hitCenter.z,
+          color: net.pvp && peer.pvp ? 0xffb84d : 0x7ef7e6,
+          power: move.step === 3 ? 1.5 : 1,
+        }
+        if (net.pvp && peer.pvp) {
+          this.combat.strikePeer(
+            peer,
+            move.dmg,
+            dir,
+            move.kind === 'uppercut' ? 0.35 : 0.12,
+            hitZone,
+          )
+        }
+        return 'peer'
+      }
+    }
+
+    // 3. Solid world blocks (tactile Minecraft-style hit impact + spark burst!)
+    if (this.blocks?.length) {
+      for (let d = 0.45; d <= 2.35; d += 0.12) {
+        const px = origin.x + dir.x * d,
+          py = origin.y + dir.y * d,
+          pz = origin.z + dir.z * d
+        const hitBlock = this.blocks.find(
+          (b) =>
+            !(b.h <= 0.16) &&
+            py < b.y + 0.04 &&
+            py > b.y - (b.h ?? 12) - 0.04 &&
+            Math.abs(px - b.x) < b.w / 2 + 0.06 &&
+            Math.abs(pz - b.z) < b.d / 2 + 0.06,
+        )
+        if (hitBlock) {
+          audio.playCombatSfx('punchHit')
+          p.camKick = { x: move.kick[0] * 0.85, y: move.kick[1] * 0.85 }
+          p.punchImpact = {
+            x: px - dir.x * 0.08,
+            y: py - dir.y * 0.08,
+            z: pz - dir.z * 0.08,
+            color: 0xffe4b8,
+            power: move.step === 3 ? 1.35 : 0.9,
+          }
+          return 'block'
+        }
+      }
+    }
+    return 'air'
+  }
   hud(dt) {
     let p = this.player,
       k = p.keys,
@@ -523,7 +759,7 @@ export class Game {
           : this.builder.pieces.length + ' / 400 pieces')
       $('item').textContent =
         slot === 1
-          ? 'Empty hands · Parkour'
+          ? 'Empty hands · Parkour & Boxing (LMB)'
           : slot === 9
             ? ['Start gate', 'Finish gate', 'Both gates placed'][
                 this.gates.length

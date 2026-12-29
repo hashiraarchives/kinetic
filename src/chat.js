@@ -78,21 +78,7 @@ export class ChatSystem {
 
   bindUI() {
     const form = $('chatForm'),
-      input = $('chatInput'),
-      emotes = $('chatEmotes')
-    if (emotes && !emotes.children.length) {
-      for (const [id, label, key, icon] of EXPRESSIONS) {
-        const b = document.createElement('button')
-        b.type = 'button'
-        b.className = 'emoteBtn'
-        b.textContent = icon + ' ' + label + ' (' + key + ')'
-        b.onclick = () => {
-          this.game.setExpression(id)
-          input.focus?.()
-        }
-        emotes.append(b)
-      }
-    }
+      input = $('chatInput')
     if (form) {
       form.onsubmit = (e) => {
         e.preventDefault()
@@ -204,7 +190,6 @@ export class ChatSystem {
     wrap.classList.add?.('open')
     wrap.classList.remove?.('idle')
     form.hidden = false
-    $('chatEmotes').hidden = false
     input.value = prefix
     if (log && typeof log.scrollHeight === 'number')
       log.scrollTop = log.scrollHeight
@@ -223,7 +208,6 @@ export class ChatSystem {
       input = $('chatInput')
     wrap.classList.remove?.('open')
     form.hidden = true
-    $('chatEmotes').hidden = true
     input.blur?.()
     if (lock && !this.game.paused) this.game.input?.lock()
   }

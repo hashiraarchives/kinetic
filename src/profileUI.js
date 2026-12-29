@@ -4,6 +4,8 @@ import { EXPRESSIONS } from './avatarRenderer.js'
 
 let authTab = 'signin' // 'signin' | 'signup' | 'local'
 let lbCategory = 'score' // 'score' | 'wave' | 'summit' | 'skyline' | 'eggs'
+let authState = null // null | { kind: 'signed_in' | 'created' | 'confirm_email' | 'local', name, email }
+let rememberedEmail = ''
 
 function download() {
   const a = document.createElement('a')
@@ -28,6 +30,28 @@ function formatLbValue(cat, row) {
     return 'Wave ' + (row.highest_wave || 0) + ' (' + (row.best_score || 0) + ' pts)'
   if (cat === 'eggs') return (row.total_eggs || 0) + ' eggs'
   return (row.best_score || 0) + ' pts · W' + (row.highest_wave || 0)
+}
+
+function makePasswordField(el, parent, placeholder, autocomplete, minLength = 6) {
+  const wrap = el('div', '', parent)
+  wrap.className = 'pwWrap'
+  const input = el('input', '', wrap)
+  input.type = 'password'
+  input.placeholder = placeholder
+  input.autocomplete = autocomplete
+  input.required = true
+  input.maxLength = 128
+  if (minLength) input.minLength = minLength
+  const toggle = el('button', 'Show', wrap)
+  toggle.type = 'button'
+  toggle.className = 'pwToggle'
+  toggle.onclick = () => {
+    const showing = input.type === 'text'
+    input.type = showing ? 'password' : 'text'
+    toggle.textContent = showing ? 'Show' : 'Hide'
+    input.focus?.()
+  }
+  return input
 }
 
 export function profilePanel({
@@ -123,6 +147,7 @@ export function profilePanel({
       btn(
         '☁ Sign In to Compete',
         () => {
+          authState = null
           authTab = 'signup'
           menu('login')
         },
@@ -208,6 +233,7 @@ export function profilePanel({
 
   // === PLAYER PROFILE OVERVIEW ===
   if (page === 'profile') {
+    authState = null
     const badge = el('div', '')
     badge.className = 'cloudBadge ' + profiles.mode
     if (profiles.isCloud()) {
@@ -253,22 +279,31 @@ export function profilePanel({
 
     if (profiles.isCloud()) {
       const cloudRow = grid()
-      btn(
-        '☁ Sync Now',
-        async () => {
-          try {
-            showInfo('Syncing profile to Kinetic Cloud…')
-            await profiles.syncNow()
-            menu('profile', '☁ Profile synced to Kinetic Cloud!')
-          } catch (e) {
-            report(e)
-          }
-        },
-        cloudRow,
-      )
-      btn(
-        'Sign Out',
-        async () => {
+      const syncBtn = el('button', '☁ Sync Now', cloudRow)
+      syncBtn.onclick = async () => {
+        if (game.busy) return
+        try {
+          game.busy = true
+          syncBtn.textContent = '⏳ Syncing…'
+          syncBtn.disabled = true
+          showInfo('Syncing profile to Kinetic Cloud…')
+          await profiles.syncNow()
+          menu('profile', '✓ Profile synced to Kinetic Cloud!')
+        } catch (e) {
+          report(e)
+          syncBtn.textContent = '☁ Sync Now'
+          syncBtn.disabled = false
+        } finally {
+          game.busy = false
+        }
+      }
+      const outBtn = el('button', 'Sign Out', cloudRow)
+      outBtn.onclick = async () => {
+        if (game.busy) return
+        game.busy = true
+        outBtn.textContent = 'Signing out…'
+        outBtn.disabled = true
+        try {
           if (game.adventure) game.combat.record()
           game.combat.live = false
           await profiles.signOutGlobal()
@@ -276,16 +311,18 @@ export function profilePanel({
             profiles.current.courses[0]?.json || '{"version":1,"pieces":[]}',
           )
           game.switch('Hub')
-          menu('profile', 'Signed out. Playing as Guest.')
-        },
-        cloudRow,
-      )
+          menu('profile', 'Signed out cleanly. Now playing as Guest.')
+        } finally {
+          game.busy = false
+        }
+      }
     } else {
       btn(
         profiles.mode === 'local'
           ? '☁ Upgrade / Switch to Global Account'
           : '☁ Global Sign In / Create Account',
         () => {
+          authState = null
           authTab = profiles.mode === 'local' ? 'signup' : 'signin'
           menu('login')
         },
@@ -321,16 +358,20 @@ export function profilePanel({
     file.type = 'file'
     file.accept = '.json'
     file.required = true
-    const user = el('input', '', form),
-      pin = el('input', '', form)
+    const user = el('input', '', form)
     user.placeholder = 'Username'
-    pin.placeholder = 'Local PIN or password'
-    pin.type = 'password'
     user.autocomplete = 'username'
-    pin.autocomplete = 'new-password'
-    user.required = pin.required = true
+    user.required = true
     user.maxLength = 20
-    pin.maxLength = 128
+    const pin = makePasswordField(
+      el,
+      form,
+      'Local PIN or password (4+ chars)',
+      'new-password',
+      4,
+    )
+    const statusBox = el('div', '', form)
+    statusBox.className = 'authStatus'
     const submit = el('button', 'Import profile', form)
     submit.className = 'primary'
     form.onsubmit = async (e) => {
@@ -341,88 +382,223 @@ export function profilePanel({
         const data = JSON.parse(await file.files[0].text())
         if (!data?.profile) throw Error('Invalid profile file')
         game.busy = true
-        panel.inert = true
-        submit.textContent = 'Importing…'
+        submit.disabled = true
+        submit.textContent = '⏳ Importing…'
+        statusBox.className = 'authStatus loading'
+        statusBox.textContent = 'Importing profile & deriving local key…'
         if (game.adventure) game.combat.record()
         await profiles.login(user.value, pin.value, data)
         game.combat.live = false
-        switchPlayer()
+        authState = {
+          kind: 'local',
+          name: profiles.current.name,
+          email: '',
+        }
+        menu('login')
       } catch (err) {
-        report(err)
-        submit.textContent = 'Try again'
+        statusBox.className = 'authStatus err'
+        statusBox.textContent = '⚠ ' + (err?.message || String(err))
+        submit.textContent = 'Import profile'
+        submit.disabled = false
       } finally {
         game.busy = false
-        panel.inert = false
       }
     }
     btn('Cancel', () => menu('profile'))
     return
   }
 
+  // === POST-AUTH IN-POPUP CONFIRMATION / EMAIL CHECK SCREEN ===
+  if (authState) {
+    const st = authState
+    const card = el('div', '')
+    card.className =
+      'authCard ' + (st.kind === 'confirm_email' ? 'warn' : 'ok')
+
+    if (st.kind === 'confirm_email') {
+      el('strong', '✉ Check Your Email to Finish Setup', card)
+      el(
+        'p',
+        'Account reserved for ' +
+          st.name +
+          ' (' +
+          st.email +
+          '). Open the confirmation email from Kinetic, click the link, or sign in right below once confirmed.',
+        card,
+      )
+      btn(
+        'I Confirmed — Sign In Now →',
+        () => {
+          rememberedEmail = st.email
+          authState = null
+          authTab = 'signin'
+          menu('login')
+        },
+        panel,
+        true,
+      )
+      btn('Back to Create Account', () => {
+        authState = null
+        authTab = 'signup'
+        menu('login')
+      })
+      btn('Continue as Guest for now', () => {
+        authState = null
+        resume()
+      })
+      return
+    }
+
+    const isCloud = st.kind === 'signed_in' || st.kind === 'created'
+    el(
+      'strong',
+      st.kind === 'created'
+        ? '✓ Global Account Created!'
+        : st.kind === 'signed_in'
+          ? '✓ Signed In Globally!'
+          : '✓ Local Profile Ready!',
+      card,
+    )
+    el(
+      'p',
+      (isCloud ? '☁ ' : '💻 ') +
+        st.name +
+        (st.email ? '  ·  ' + st.email : '') +
+        (isCloud
+          ? ' — Wardrobe, Stats, Courses, 24/7 Housing & Global Leaderboards are synced!'
+          : ' — Saved on this device.'),
+      card,
+    )
+    btn(
+      'Start Playing →',
+      () => {
+        authState = null
+        switchPlayer(isCloud ? '☁ Welcome, ' : 'Welcome, ')
+      },
+      panel,
+      true,
+    )
+    const actions = grid()
+    btn(
+      'Wardrobe',
+      () => {
+        authState = null
+        game.builder.load(
+          profiles.current.courses[0]?.json || '{"version":1,"pieces":[]}',
+        )
+        menu('wardrobe')
+      },
+      actions,
+    )
+    btn(
+      'Player Profile',
+      () => {
+        authState = null
+        game.builder.load(
+          profiles.current.courses[0]?.json || '{"version":1,"pieces":[]}',
+        )
+        menu('profile')
+      },
+      actions,
+    )
+    return
+  }
+
   // === GLOBAL SIGN IN / CREATE ACCOUNT / LOCAL PIN ===
   const tabs = el('div', '')
   tabs.className = 'authTabs'
-  btn(
-    '☁ Sign In',
-    () => {
-      authTab = 'signin'
+  const tabDefs = [
+    ['signin', '☁ Sign In'],
+    ['signup', '✨ Create Account'],
+    ['local', '💻 Local PIN'],
+  ]
+  for (const [id, label] of tabDefs) {
+    const b = el('button', label, tabs)
+    b.type = 'button'
+    b.className = authTab === id ? 'primary tabOn' : ''
+    b.onclick = () => {
+      if (game.busy || authTab === id) return
+      authTab = id
       menu('login')
-    },
-    tabs,
-    authTab === 'signin',
-  )
-  btn(
-    '☁ Create Account',
-    () => {
-      authTab = 'signup'
-      menu('login')
-    },
-    tabs,
-    authTab === 'signup',
-  )
-  btn(
-    '💻 Local PIN',
-    () => {
-      authTab = 'local'
-      menu('login')
-    },
-    tabs,
-    authTab === 'local',
-  )
+    }
+  }
 
   const form = el('form', '')
+  form.className = 'authForm'
+  const statusBox = el('div', '')
+  statusBox.className = 'authStatus'
+
+  const setStatus = (kind, msg, action = null) => {
+    statusBox.className = 'authStatus' + (kind ? ' ' + kind : '')
+    statusBox.replaceChildren()
+    if (!msg) return
+    const span = el('span', msg, statusBox)
+    span.className = 'authStatusText'
+    if (action) {
+      const ab = el('button', action.label, statusBox)
+      ab.type = 'button'
+      ab.className = 'authInlineBtn'
+      ab.onclick = action.fn
+    }
+  }
+
+  let focusTarget = null
 
   if (authTab === 'signin') {
     el(
       'p',
-      'Sign in to your Global Kinetic Account to sync Wardrobe, Essence, Forge, Speedrun PBs, Courses & 24/7 Housing across devices.',
+      'Sign in with your global Kinetic account to load your Wardrobe, Essence, Forge, Speedrun PBs, Courses & 24/7 Houses.',
+      form,
     )
-    const email = el('input', '', form)
+    const emailLabel = el('label', 'Email', form)
+    emailLabel.className = 'fieldLabel'
+    const email = el('input', '', emailLabel)
     email.type = 'email'
-    email.placeholder = 'Email address'
+    email.placeholder = 'you@example.com'
     email.autocomplete = 'email'
     email.required = true
+    if (rememberedEmail) email.value = rememberedEmail
+    focusTarget = email
 
-    const pw = el('input', '', form)
-    pw.type = 'password'
-    pw.placeholder = 'Password (6+ characters)'
-    pw.autocomplete = 'current-password'
-    pw.required = true
-    pw.maxLength = 128
+    const pwLabel = el('label', 'Password', form)
+    pwLabel.className = 'fieldLabel'
+    const pw = makePasswordField(
+      el,
+      pwLabel,
+      'Your password (6+ characters)',
+      'current-password',
+      6,
+    )
 
+    form.append(statusBox)
     const submit = el('button', 'Sign In Globally', form)
-    submit.className = 'primary'
+    submit.className = 'primary authSubmit'
+
+    const switchRow = el('div', '', form)
+    switchRow.className = 'authSwitchHint'
+    el('span', 'New to Kinetic? ', switchRow)
+    const toSignup = el('button', 'Create a free global account →', switchRow)
+    toSignup.type = 'button'
+    toSignup.className = 'linkBtn'
+    toSignup.onclick = () => {
+      rememberedEmail = email.value.trim()
+      authTab = 'signup'
+      menu('login')
+    }
 
     form.onsubmit = async (e) => {
       e.preventDefault()
       if (game.busy) return
+      const cleanEm = email.value.trim()
+      rememberedEmail = cleanEm
       try {
         game.busy = true
-        panel.inert = true
-        submit.textContent = 'Signing in…'
+        submit.disabled = true
+        submit.textContent = '⏳ Signing In…'
+        setStatus('loading', 'Connecting to Kinetic Cloud & loading profile…')
         if (game.adventure) game.combat.record()
         await profiles.signInGlobal({
-          email: email.value,
+          email: cleanEm,
           password: pw.value,
         })
         game.combat.live = false
@@ -431,41 +607,123 @@ export function profilePanel({
           '☁ Signed in globally as ' + profiles.current.name + '!',
           'sys',
         )
-        switchPlayer('☁ Welcome back, ')
+        authState = {
+          kind: 'signed_in',
+          name: profiles.current.name,
+          email: profiles.cloudEmail || cleanEm,
+        }
+        menu('login')
       } catch (err) {
-        report(err)
+        const msg = err?.message || String(err)
+        const action = msg.toLowerCase().includes('incorrect')
+          ? {
+              label: 'Create Account instead',
+              fn: () => {
+                authTab = 'signup'
+                menu('login')
+              },
+            }
+          : null
+        setStatus('err', '⚠ ' + msg, action)
         submit.textContent = 'Sign In Globally'
+        submit.disabled = false
       } finally {
         game.busy = false
-        panel.inert = false
       }
     }
   } else if (authTab === 'signup') {
     el(
       'p',
-      'Claim a unique global username! Your Wardrobe, Colosseum stats, Courses & Housing codes sync across all devices.',
+      'Claim a globally unique username and sync everything across devices.',
+      form,
     )
-    const user = el('input', '', form)
-    user.placeholder = 'Global Username (2–20 chars)'
+    const userLabel = el('label', 'Global Username', form)
+    userLabel.className = 'fieldLabel'
+    const user = el('input', '', userLabel)
+    user.placeholder = 'e.g. SkyRunner_01 (2–20 chars)'
     user.autocomplete = 'username'
     user.required = true
     user.maxLength = 20
     if (profiles.mode === 'local' && profiles.current.name !== 'Guest')
       user.value = profiles.current.name
+    focusTarget = user
 
-    const email = el('input', '', form)
+    const userHint = el('div', 'Letters, digits, _ or - (2–20 chars)', form)
+    userHint.className = 'fieldHint'
+    let checkTimer = null
+    let checkSeq = 0
+    user.oninput = () => {
+      if (checkTimer) clearTimeout(checkTimer)
+      const val = user.value.trim()
+      if (!val) {
+        userHint.className = 'fieldHint'
+        userHint.textContent = 'Letters, digits, _ or - (2–20 chars)'
+        return
+      }
+      if (!/^[a-zA-Z0-9_-]{2,20}$/.test(val) || val.toLowerCase() === 'guest') {
+        userHint.className = 'fieldHint bad'
+        userHint.textContent = '✗ Use 2–20 letters, digits, _ or - (Guest is reserved)'
+        return
+      }
+      if (typeof location === 'undefined') {
+        userHint.className = 'fieldHint good'
+        userHint.textContent = '✓ Valid username'
+        return
+      }
+      const seq = ++checkSeq
+      userHint.className = 'fieldHint'
+      userHint.textContent = 'Checking availability…'
+      checkTimer = setTimeout(() => {
+        cloud
+          .isUsernameAvailable(val)
+          .then((avail) => {
+            if (seq !== checkSeq || game.page !== 'login') return
+            userHint.className = avail ? 'fieldHint good' : 'fieldHint bad'
+            userHint.textContent = avail
+              ? '✓ "' + val + '" is available!'
+              : '✗ "' + val + '" is already taken'
+          })
+          .catch(() => {
+            if (seq !== checkSeq) return
+            userHint.className = 'fieldHint'
+            userHint.textContent = 'Letters, digits, _ or - (2–20 chars)'
+          })
+      }, 360)
+    }
+
+    const emailLabel = el('label', 'Email', form)
+    emailLabel.className = 'fieldLabel'
+    const email = el('input', '', emailLabel)
     email.type = 'email'
-    email.placeholder = 'Email address'
+    email.placeholder = 'you@example.com'
     email.autocomplete = 'email'
     email.required = true
+    if (rememberedEmail) email.value = rememberedEmail
 
-    const pw = el('input', '', form)
-    pw.type = 'password'
-    pw.placeholder = 'Password (min 6 characters)'
-    pw.autocomplete = 'new-password'
-    pw.required = true
-    pw.minLength = 6
-    pw.maxLength = 128
+    const pwLabel = el('label', 'Password', form)
+    pwLabel.className = 'fieldLabel'
+    const pw = makePasswordField(
+      el,
+      pwLabel,
+      'Create a password (min 6 characters)',
+      'new-password',
+      6,
+    )
+    const pwHint = el('div', 'At least 6 characters', form)
+    pwHint.className = 'fieldHint'
+    pw.oninput = () => {
+      const len = pw.value.length
+      if (!len) {
+        pwHint.className = 'fieldHint'
+        pwHint.textContent = 'At least 6 characters'
+      } else if (len < 6) {
+        pwHint.className = 'fieldHint bad'
+        pwHint.textContent = 'Need ' + (6 - len) + ' more character' + (6 - len === 1 ? '' : 's')
+      } else {
+        pwHint.className = 'fieldHint good'
+        pwHint.textContent = '✓ Password ready'
+      }
+    }
 
     const carryLabel = el('label', '', form)
     carryLabel.className = 'checkRow'
@@ -478,33 +736,47 @@ export function profilePanel({
       carryLabel,
     )
 
+    form.append(statusBox)
     const submit = el('button', 'Create Global Account', form)
-    submit.className = 'primary'
+    submit.className = 'primary authSubmit'
+
+    const switchRow = el('div', '', form)
+    switchRow.className = 'authSwitchHint'
+    el('span', 'Already have an account? ', switchRow)
+    const toSignin = el('button', 'Sign In instead →', switchRow)
+    toSignin.type = 'button'
+    toSignin.className = 'linkBtn'
+    toSignin.onclick = () => {
+      rememberedEmail = email.value.trim()
+      authTab = 'signin'
+      menu('login')
+    }
 
     form.onsubmit = async (e) => {
       e.preventDefault()
       if (game.busy) return
+      const cleanEm = email.value.trim()
+      rememberedEmail = cleanEm
       try {
         game.busy = true
-        panel.inert = true
-        submit.textContent = 'Creating account…'
+        submit.disabled = true
+        submit.textContent = '⏳ Creating Account…'
+        setStatus('loading', 'Checking username & registering your global account…')
         if (game.adventure) game.combat.record()
         const res = await profiles.signUpGlobal({
-          email: email.value,
+          email: cleanEm,
           password: pw.value,
           username: user.value,
           carryProgress: carry.checked,
           redirectTo: redirectUrl(),
         })
         if (res.status === 'confirm_email') {
-          showInfo(
-            'Account created for ' +
-              res.username +
-              '! Check ' +
-              res.email +
-              ' for your confirmation link, then return here and Sign In.',
-          )
-          submit.textContent = 'Check your email'
+          authState = {
+            kind: 'confirm_email',
+            name: res.username,
+            email: res.email,
+          }
+          menu('login')
           return
         }
         game.combat.live = false
@@ -513,49 +785,81 @@ export function profilePanel({
           '☁ Global account created! Welcome, ' + profiles.current.name + '!',
           'sys',
         )
-        switchPlayer('☁ Welcome, ')
+        authState = {
+          kind: 'created',
+          name: profiles.current.name,
+          email: profiles.cloudEmail || cleanEm,
+        }
+        menu('login')
       } catch (err) {
-        report(err)
+        const msg = err?.message || String(err)
+        const action = msg.toLowerCase().includes('already exists')
+          ? {
+              label: 'Switch to Sign In →',
+              fn: () => {
+                authTab = 'signin'
+                menu('login')
+              },
+            }
+          : null
+        setStatus('err', '⚠ ' + msg, action)
         submit.textContent = 'Create Global Account'
+        submit.disabled = false
       } finally {
         game.busy = false
-        panel.inert = false
       }
     }
   } else {
     el(
       'p',
-      'Offline local profile saved only on this browser. Enter a username and PIN (4+ characters).',
+      'Offline local profile saved only on this browser. Enter any username and a 4+ character PIN.',
+      form,
     )
-    const user = el('input', '', form),
-      pin = el('input', '', form)
-    user.placeholder = 'Local Username'
-    pin.placeholder = 'Local PIN or password (4+ chars)'
-    pin.type = 'password'
+    const userLabel = el('label', 'Local Username', form)
+    userLabel.className = 'fieldLabel'
+    const user = el('input', '', userLabel)
+    user.placeholder = 'Local Username (2–20 chars)'
     user.autocomplete = 'username'
-    pin.autocomplete = 'current-password'
-    user.required = pin.required = true
+    user.required = true
     user.maxLength = 20
-    pin.maxLength = 128
+    focusTarget = user
+
+    const pinLabel = el('label', 'Local PIN or Password', form)
+    pinLabel.className = 'fieldLabel'
+    const pin = makePasswordField(
+      el,
+      pinLabel,
+      '4+ characters',
+      'current-password',
+      4,
+    )
+
+    form.append(statusBox)
     const submit = el('button', 'Open / Create Local Profile', form)
-    submit.className = 'primary'
+    submit.className = 'primary authSubmit'
     form.onsubmit = async (e) => {
       e.preventDefault()
       if (game.busy) return
       try {
         game.busy = true
-        panel.inert = true
-        submit.textContent = 'Opening…'
+        submit.disabled = true
+        submit.textContent = '⏳ Opening Profile…'
+        setStatus('loading', 'Unlocking local device profile…')
         if (game.adventure) game.combat.record()
         await profiles.login(user.value, pin.value)
         game.combat.live = false
-        switchPlayer()
+        authState = {
+          kind: 'local',
+          name: profiles.current.name,
+          email: '',
+        }
+        menu('login')
       } catch (err) {
-        report(err)
-        submit.textContent = 'Try again'
+        setStatus('err', '⚠ ' + (err?.message || String(err)))
+        submit.textContent = 'Open / Create Local Profile'
+        submit.disabled = false
       } finally {
         game.busy = false
-        panel.inert = false
       }
     }
   }
@@ -564,6 +868,7 @@ export function profilePanel({
   btn(
     'Play as Guest',
     async () => {
+      if (game.busy) return
       if (game.adventure) game.combat.record()
       game.combat.live = false
       if (profiles.isCloud()) await profiles.signOutGlobal()
@@ -572,5 +877,9 @@ export function profilePanel({
     },
     bottom,
   )
-  btn('Cancel', () => menu('profile'), bottom)
+  btn('Back to Profile', () => menu('profile'), bottom)
+
+  if (focusTarget && typeof location !== 'undefined') {
+    setTimeout(() => focusTarget.focus?.(), 0)
+  }
 }

@@ -240,6 +240,27 @@ export class AudioService {
         this.noise(3400, 0.24, 0.46)
         glide(680, 170, 0.22, 0.15, 'triangle')
         break
+      case 'jab':
+        this.noise(2600, 0.075, 0.24)
+        glide(380, 145, 0.08, 0.08, 'triangle')
+        break
+      case 'cross':
+        this.noise(2050, 0.105, 0.34)
+        glide(310, 96, 0.11, 0.12, 'triangle')
+        break
+      case 'hook':
+        this.noise(1650, 0.125, 0.38)
+        glide(360, 88, 0.125, 0.13, 'triangle')
+        break
+      case 'uppercut':
+        this.noise(2250, 0.15, 0.42)
+        glide(155, 430, 0.135, 0.14, 'triangle')
+        glide(250, 74, 0.145, 0.14, 'triangle', 0.025)
+        break
+      case 'punchHit':
+        glide(185, 48, 0.115, 0.22, 'triangle')
+        this.noise(1420, 0.055, 0.28)
+        break
       case 'boss':
         glide(110, 108, 1.35, 0.18, 'sawtooth')
         glide(164.8, 162, 1.35, 0.12, 'triangle', 0.06)

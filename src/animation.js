@@ -64,6 +64,7 @@ function pose(dt, p, elapsed) {
           : air
             ? -0.89 + s * 0.22
             : -max(0, s * cos(phase)) * 0.91 * run - 2 * bend
+    arm.rotation.y = 0
     arm.rotation.z = s * (0.14 + 0.12 * run + 0.21 * lift)
     arm.rotation.x =
       lift * pi +
@@ -299,6 +300,10 @@ const dust = Array.from({ length: 14 }, () =>
 const trail = Array.from({ length: 14 }, () =>
   box(0, 0, 0, 0.02, 0.02, 0.02, trailMat, fx, false),
 )
+const sparkMat = new T.MeshBasicMaterial({ color: 0xffe4b8 })
+const sparks = Array.from({ length: 10 }, () =>
+  box(0, 0, 0, 0.05, 0.05, 0.05, sparkMat, fx, false),
+)
 let previousLanding = 0,
   stamp = 0
 function motion(p, dt, time) {
@@ -340,6 +345,30 @@ function motion(p, dt, time) {
       m.v.y -= 9 * dt
       m.life -= dt
       m.scale.setScalar(0.14 * max(0, m.life))
+    }
+  }
+  if (p.punchImpact) {
+    const imp = p.punchImpact
+    p.punchImpact = null
+    sparkMat.color.set(imp.color || 0xffe4b8)
+    const pow = imp.power || 1
+    sparks.forEach((m, i) => {
+      const ang = (i * 2 * pi) / sparks.length + Math.random() * 0.4
+      const spd = (1.6 + (i % 3) * 0.8) * pow
+      m.position.set(imp.x, imp.y, imp.z)
+      m.life = 0.24
+      m.v = new V(cos(ang) * spd, (0.8 + (i % 2) * 1.1) * pow, sin(ang) * spd)
+    })
+  }
+  for (const m of sparks) {
+    m.visible = m.life > 0
+    if (m.visible) {
+      m.position.addScaledVector(m.v, dt)
+      m.v.y -= 10 * dt
+      m.rotation.x += 12 * dt
+      m.rotation.y += 9 * dt
+      m.life -= dt
+      m.scale.setScalar(max(0.001, m.life * 0.34))
     }
   }
   trailMat.color.set(
@@ -469,6 +498,7 @@ function weaponPose(p, dt) {
     dip: 0,
     guard: 0,
     parry: 0,
+    boxing: 0,
   })
   const ease = 1 - Math.exp(-dt * 12)
   const wrap = Math.atan2(
@@ -483,6 +513,10 @@ function weaponPose(p, dt) {
     (-p.impact * 0.091 - min(1, abs(p.vy) / 10) * 0.046 - state.dip) * ease
   const guardTarget = p.guarding ? 1 : 0
   state.guard += (guardTarget - state.guard) * (1 - Math.exp(-dt * 22))
+  const boxTarget = p.boxingStance > 0 || p.punch ? 1 : 0
+  state.boxing +=
+    (boxTarget - state.boxing) *
+    (1 - Math.exp(-dt * (boxTarget ? 18 : 9)))
   state.parry = min(1, (p.parryFlash || 0) / 0.25)
   const a = p.attack,
     t = a?.progress || 0

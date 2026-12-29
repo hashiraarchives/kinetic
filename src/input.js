@@ -180,8 +180,12 @@ export function bind(canvas, game) {
       game.combat.pointer(e.button, true)
       return
     }
-    if (game.builder.slot > 1) {
+    if (game.creative && game.builder.slot > 1) {
       if (e.button === 0 || e.button === 2) game.edit(e.button === 2)
+      return
+    }
+    if (e.button === 0) {
+      game.punch?.()
       return
     }
     if (e.button === 2) {

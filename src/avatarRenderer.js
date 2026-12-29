@@ -478,6 +478,109 @@ fp.root.position.z = -0.27
 heldBuckler.root.position.set(-0.08, -0.26, -0.06)
 heldBuckler.root.rotation.y = Math.PI / 2
 fpBuckler.root.position.set(0.08, 0.05, -0.22)
+const lerp = (a, b, t) => a + (b - a) * t
+
+export function boxingEnvelope(punch) {
+  if (!punch) return { wind: 0, ext: 0, kind: '' }
+  const t = Math.max(0, Math.min(1, punch.progress || 0))
+  const smooth = t * t * (3 - 2 * t)
+  if (punch.phase === 'anticipation') {
+    return { wind: smooth, ext: 0, kind: punch.kind }
+  }
+  if (punch.phase === 'strike') {
+    const snap = Math.sin(Math.min(1, t * 1.45) * (Math.PI / 2))
+    return { wind: (1 - snap) * 0.25, ext: snap, kind: punch.kind }
+  }
+  if (punch.phase === 'recovery') {
+    return { wind: 0, ext: Math.pow(1 - t, 1.45), kind: punch.kind }
+  }
+  return { wind: 0, ext: 0, kind: punch.kind || '' }
+}
+
+// Shared anatomical boxing kinematics for both local 3rd-person and remote multiplayer avatars.
+export function applyBoxingPose(limbs, torso, hip, punch, stanceWeight, time) {
+  const gw = Math.max(0, Math.min(1, stanceWeight || 0))
+  if (gw <= 0.01 && !punch) return
+  const w = punch ? Math.max(gw, 0.92) : gw
+  const { wind, ext, kind } = boxingEnvelope(punch)
+  const bob = Math.sin(time * 7.5) * 0.016
+
+  // Orthodox boxing guard baseline (left lead, right rear chin guard, tucked elbows)
+  let ty = -0.26 * w
+  let tx = -0.08 * w
+  let tz = 0
+  let hy = -(0.035 + bob) * w
+
+  let lAx = 0.86,
+    lAy = -0.18,
+    lAz = -0.12,
+    lFx = 1.54
+  let rAx = 0.72,
+    rAy = 0.2,
+    rAz = 0.14,
+    rFx = 1.76
+
+  if (kind === 'jab') {
+    ty += 0.08 * wind - 0.44 * ext
+    tx -= 0.07 * ext
+    lAx = lerp(lAx - 0.14 * wind, 1.66, ext)
+    lAz = lerp(lAz, 0.26, ext)
+    lAy = lerp(lAy, -0.54, ext)
+    lFx = lerp(lFx + 0.12 * wind, 0.06, ext)
+    rFx = lerp(rFx, 1.92, ext)
+  } else if (kind === 'cross') {
+    ty += -0.24 * wind + 0.74 * ext
+    tx -= 0.15 * ext
+    tz -= 0.08 * ext
+    rAx = lerp(rAx - 0.24 * wind, 1.7, ext)
+    rAz = lerp(rAz + 0.12 * wind, -0.28, ext)
+    rAy = lerp(rAy, 0.56, ext)
+    rFx = lerp(rFx + 0.12 * wind, 0.05, ext)
+    lAx = lerp(lAx, 0.68, ext)
+    lFx = lerp(lFx, 1.92, ext)
+  } else if (kind === 'hook') {
+    ty += 0.36 * wind - 0.78 * ext
+    tx -= 0.1 * ext
+    tz += 0.14 * wind - 0.1 * ext
+    hy -= 0.05 * wind
+    const hookSpread = -0.82 * Math.max(wind, ext > 0 ? 1 - ext : 0) + 0.64 * ext
+    lAx = lerp(lAx, 1.42, Math.max(wind, ext))
+    lAz = lerp(lAz, hookSpread, Math.max(wind, ext))
+    lAy = lerp(lAy, -0.45, ext)
+    lFx = lerp(lFx, 1.38, Math.max(wind, ext))
+    rFx = lerp(rFx, 1.9, Math.max(wind, ext))
+  } else if (kind === 'uppercut') {
+    ty += -0.32 * wind + 0.64 * ext
+    tx += -0.1 * wind + 0.15 * ext
+    tz += -0.16 * wind + 0.1 * ext
+    hy += -0.14 * wind + 0.09 * ext
+    const drop = Math.max(wind, ext > 0 ? 1 - ext : 0)
+    rAx = lerp(lerp(rAx, 0.06, drop), 2.08, ext)
+    rAz = lerp(lerp(rAz, 0.22, drop), -0.32, ext)
+    rAy = lerp(rAy, 0.38, ext)
+    rFx = lerp(lerp(rFx, 1.12, drop), 1.44, ext)
+    lAx = lerp(lAx, 0.74, Math.max(wind, ext))
+    lFx = lerp(lFx, 1.88, Math.max(wind, ext))
+  }
+
+  torso.rotation.y += ty
+  torso.rotation.x += tx
+  torso.rotation.z += tz
+  hip.position.y += hy
+
+  const L = limbs[0],
+    R = limbs[1]
+  L.arm.rotation.x = lerp(L.arm.rotation.x, lAx, w)
+  L.arm.rotation.y = lerp(L.arm.rotation.y, lAy, w)
+  L.arm.rotation.z = lerp(L.arm.rotation.z, lAz, w)
+  L.fore.rotation.x = lerp(L.fore.rotation.x, lFx, w)
+
+  R.arm.rotation.x = lerp(R.arm.rotation.x, rAx, w)
+  R.arm.rotation.y = lerp(R.arm.rotation.y, rAy, w)
+  R.arm.rotation.z = lerp(R.arm.rotation.z, rAz, w)
+  R.fore.rotation.x = lerp(R.fore.rotation.x, rFx, w)
+}
+
 let previous = ''
 export function accessories(p, time, first) {
   const outf = profiles.current.outfit,
@@ -523,25 +626,36 @@ export function accessories(p, time, first) {
     guard = 0,
     parry = 0,
     finisher = false,
+    boxing = 0,
   } = p.pose || {}
   const draw = p.weapon === 2 ? p.draw || 0 : 0,
     kick = (p.recoil || 0) / 0.18,
     aim = p.aim ? 1 : 0
   const tremor = draw > 0.97 ? 0.004 * Math.sin(time * 81) : 0
   const bob = Math.sin(time * 11) * Math.min(0.021, p.speed * 0.0026)
+  const hasWeapon = p.weapon > 1 && p.weapon !== 5
+  const canBox =
+    !hasWeapon &&
+    !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up', 'Prone', 'Net', 'Handstand', 'Cartwheel'].includes(
+      p.action,
+    )
+  const boxEnv = canBox ? boxingEnvelope(p.punch) : { wind: 0, ext: 0, kind: '' }
+  const boxStance = canBox ? Math.max(boxing, p.punch ? 0.95 : 0) : 0
+  const weave = boxStance * Math.sin(time * 7.5) * 0.014
+
   hands.forEach((a, i) => {
     const g = i === 0 ? guard : 0
-    a.rotation.x =
+    let rx =
       -0.3 +
       tilt +
       kick * 0.12 +
       (i === 0 ? g * 0.28 + parry * 0.22 : -guard * 0.18)
-    a.rotation.y =
+    let ry =
       (i ? 0.22 : -0.22) +
       yaw +
       (i ? swing * 0.85 * comboDir : -g * 0.62 - parry * 0.25)
-    a.rotation.z = i ? swing * 0.38 * comboDir : g * 0.34
-    a.position.y =
+    let rz = i ? swing * 0.38 * comboDir : g * 0.34
+    let py =
       -0.24 +
       (i ? bob : -bob) +
       aim * 0.077 +
@@ -550,17 +664,79 @@ export function accessories(p, time, first) {
       kick * 0.034 +
       g * 0.12 +
       parry * 0.05
-    a.position.z =
+    let pz =
       -0.37 -
       (i ? 0.26 * thrust : 0) +
       (i ? 0.065 : 0.102) * draw +
       kick * 0.08 -
       g * 0.09 -
       parry * 0.11
-    a.position.x =
+    let px =
       (i ? 0.275 : -0.275) +
       yaw * 0.24 +
       (i ? -0.122 * draw + swing * 0.09 * comboDir : 0.245 * draw + g * 0.17)
+
+    // First-person boxing guard + 4-hit boxing combo (Jab, Cross, Hook, Uppercut)
+    if (boxStance > 0.01) {
+      const { wind, ext, kind } = boxEnv
+      // Guard raise: orthodox fists up protecting view without blocking crosshair
+      py += boxStance * (i === 0 ? 0.075 : 0.06) + (i ? -weave : weave)
+      pz += boxStance * (i === 0 ? -0.055 : 0.025)
+      px += boxStance * (i === 0 ? 0.055 : -0.055)
+      rx += boxStance * 0.22
+      ry += boxStance * (i === 0 ? -0.28 : 0.28)
+      rz += boxStance * (i === 0 ? -0.22 : 0.22)
+
+      if (kind === 'jab') {
+        if (i === 0) {
+          pz += 0.05 * wind - 0.36 * ext
+          px += 0.17 * ext
+          py += 0.09 * ext
+          rx += 0.24 * ext
+          rz -= 0.55 * ext
+        } else {
+          pz += 0.04 * ext
+          py += 0.03 * ext
+        }
+      } else if (kind === 'cross') {
+        if (i === 1) {
+          pz += 0.08 * wind - 0.42 * ext
+          px += 0.04 * wind - 0.19 * ext
+          py += 0.11 * ext
+          rx += 0.26 * ext
+          rz += 0.62 * ext
+        } else {
+          pz += 0.07 * ext
+          px -= 0.05 * ext
+        }
+      } else if (kind === 'hook') {
+        if (i === 0) {
+          px += -0.15 * wind + 0.35 * ext
+          pz += 0.05 * wind - 0.26 * ext
+          py += 0.1 * ext
+          ry += 0.32 * wind - 1.05 * ext
+          rz -= 0.88 * ext
+          rx += 0.16 * ext
+        } else {
+          pz += 0.05 * ext
+          py += 0.03 * ext
+        }
+      } else if (kind === 'uppercut') {
+        if (i === 1) {
+          py += -0.17 * wind + 0.3 * ext
+          pz += 0.06 * wind - 0.28 * ext
+          px += 0.03 * wind - 0.15 * ext
+          rx += -0.45 * wind + 0.98 * ext
+          rz += 0.42 * ext
+        } else {
+          pz += 0.05 * ext
+          py += 0.04 * ext
+        }
+      }
+    }
+
+    a.rotation.set(rx, ry, rz)
+    a.position.set(px, py, pz)
   })
   const showBuckler =
     !!p.inCombat &&
@@ -607,13 +783,15 @@ export function accessories(p, time, first) {
       o.rotation.x = (i ? -1 : 1) * Math.atan2(0.54 * draw, 0.62)
     })
   }
-  const hasWeapon = p.weapon > 1 && p.weapon !== 5
   if (
     !['Hanging', 'Climb', 'Vault', 'Roll', 'Pull-up', 'Prone', 'Net'].includes(
       p.action,
     ) &&
-    (hasWeapon || guard > 0.05)
+    (hasWeapon || guard > 0.05 || boxStance > 0.01)
   ) {
+    if (canBox && boxStance > 0.01) {
+      applyBoxingPose(limbs, torso, hip, p.punch, boxStance, time)
+    }
     if (hasWeapon) {
       limbs[1].arm.rotation.x =
         1.09 + thrust * 0.56 + tilt + dip + bob - kick * 0.21 - draw * 0.16 - guard * 0.35

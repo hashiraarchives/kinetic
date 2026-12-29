@@ -1139,6 +1139,44 @@ export class CombatSystem {
       }
     }
   }
+  punchMelee(move, origin, dir) {
+    const reach = move.kind === 'jab' ? 2.55 : move.kind === 'cross' ? 2.8 : 2.65
+    const tip = origin.clone().addScaledVector(dir, reach)
+    let hit = false
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue
+      const d = e.root.position
+        .clone()
+        .add(new V(0, e.scale, 0))
+        .sub(origin)
+      if (
+        d.length() > reach + enemyRadius(e) * 0.45 ||
+        d.clone().normalize().dot(dir) < 0.25
+      )
+        continue
+      let clear = true
+      for (let u = 0.15; u < 1; u += 0.15) {
+        const q = origin.clone().addScaledVector(d, u)
+        if (solid(q.x, q.y, q.z)) clear = false
+      }
+      if (clear) {
+        const zone = hitAnatomicalZone(origin, tip, e, 0.34) || 'torso'
+        this.strike(
+          e,
+          move.dmg,
+          dir,
+          move.force,
+          move.kind === 'uppercut' ? 0.35 : 0.12,
+          zone,
+        )
+        if (move.kind === 'uppercut' && e.type !== 'Golem') e.hop = 0.36
+        this.flow = min(100, this.flow + 6)
+        this.freeze = move.kind === 'uppercut' ? 0.055 : 0.032
+        hit = true
+      }
+    }
+    return hit
+  }
   aim() {
     const p = this.p,
       dir = cam.getWorldDirection(new V()),
