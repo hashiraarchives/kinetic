@@ -183,7 +183,8 @@ function menu(page, msg = '') {
       forge: 'Armory',
       events: 'Hub events',
       profile: 'Player profile',
-      login: 'Local sign in',
+      login: 'Global sign in',
+      leaderboard: 'Global leaderboards',
       import: 'Import profile',
       wardrobe: 'Wardrobe',
       defeat: 'Hunt ended',
@@ -220,10 +221,23 @@ function menu(page, msg = '') {
     btn('Play Summit', () => dismiss(() => go('Play')), g)
     btn('Colosseum combat', () => dismiss(() => go('Adventure')), g)
     btn('Creative builder', () => dismiss(() => go('Creative')), g)
-    btn('Settings & Controls', () => {
-      settings.set('welcomed', true)
-      menu('settings')
-    })
+    const g2 = grid()
+    btn(
+      'Settings & Controls',
+      () => {
+        settings.set('welcomed', true)
+        menu('settings')
+      },
+      g2,
+    )
+    btn(
+      '☁ Global Sign In',
+      () => {
+        settings.set('welcomed', true)
+        menu('login')
+      },
+      g2,
+    )
     return
   }
   if (page === 'shared') {
@@ -247,7 +261,7 @@ function menu(page, msg = '') {
   if (page === 'forge') return armory({ el, btn, menu, resume, panel })
   if (page === 'events')
     return eventsPanel({ el, btn, grid, game, menu, resume, panel })
-  if (['profile', 'wardrobe', 'login', 'import'].includes(page))
+  if (['profile', 'wardrobe', 'login', 'import', 'leaderboard'].includes(page))
     return profilePanel({ el, btn, grid, game, page, menu, resume, panel })
   if (page === 'defeat') {
     const c = game.combat
@@ -602,7 +616,7 @@ function frame(now) {
     const userLabel =
       profiles.current.name === 'Guest'
         ? 'Guest · Sign in'
-        : profiles.current.name
+        : (profiles.isCloud() ? '☁ ' : '') + profiles.current.name
     if (userLabel !== lastUser) {
       lastUser = userLabel
       $('user').textContent = userLabel
@@ -635,8 +649,33 @@ window.addEventListener('beforeunload', (e) => {
   }
 })
 if (typeof location !== 'undefined') {
-  const houseCode = decodeHouseHash(location.hash)
-  const room = decodeRoomHash(location.hash) || 'plaza'
+  const rawHash = location.hash || ''
+  const isAuthCallback = rawHash.includes('access_token=')
+  if (isAuthCallback) {
+    try {
+      history.replaceState(null, '', location.pathname + location.search)
+    } catch {}
+  }
+  profiles
+    .restoreCloudSession(isAuthCallback ? rawHash : '')
+    .then((cloudProfile) => {
+      if (!cloudProfile) return
+      if (!game.builder.dirty && !game.builder.pieces.length && cloudProfile.courses[0]?.json) {
+        try {
+          game.builder.load(cloudProfile.courses[0].json)
+        } catch {}
+      }
+      game.chat.push(
+        '',
+        '☁ Signed in globally as ' + cloudProfile.name + ' · Cloud sync active!',
+        'sys',
+      )
+      if (isAuthCallback) game.message('☁ Email confirmed · Welcome, ' + cloudProfile.name)
+    })
+    .catch(() => {})
+
+  const houseCode = isAuthCallback ? '' : decodeHouseHash(rawHash)
+  const room = isAuthCallback ? 'plaza' : decodeRoomHash(rawHash) || 'plaza'
   if (houseCode) {
     settings.set('welcomed', true)
     game.housing.visit(houseCode, false)
@@ -646,16 +685,16 @@ if (typeof location !== 'undefined') {
       '',
       'Connected to #' +
         room +
-        ' · Press T for chat & commands (/p, /msg, /warp creative, /house create, /visit, /help)',
+        ' · Press T for chat & commands (/p, /msg, /warp creative, /house create, /visit, /lb, /help)',
       'sys',
     )
-    const shared = decodeCourseHash(location.hash)
+    const shared = isAuthCallback ? null : decodeCourseHash(rawHash)
     if (shared) {
       try {
         game.builder.load(shared)
         menu('shared')
       } catch {}
-    } else if (!settings.data.welcomed) {
+    } else if (!settings.data.welcomed && !isAuthCallback) {
       menu('welcome')
     }
   }

@@ -1120,3 +1120,64 @@ article:has(.forgeSummary) {
 body.combatActive #chatWrap {
   bottom: calc(var(--pad) + 275px);
 }
+.authTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.authTabs button {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.cloudBadge {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 6px 0 10px;
+  border: 1px solid #ffffff22;
+  background: #ffffff10;
+  color: #dce6ff;
+}
+.cloudBadge.cloud {
+  border-color: #58f0b866;
+  background: #10322a99;
+  color: #9bf7d6;
+}
+.cloudBadge.local {
+  border-color: #ffbe4d55;
+  background: #33271299;
+  color: #ffe2a8;
+}
+.cloudNote {
+  color: #88f7cf;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 6px 0;
+}
+.cloudNote:empty {
+  display: none;
+}
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #d6dfef;
+  margin: 4px 0 8px;
+  cursor: pointer;
+}
+.checkRow input {
+  width: 17px;
+  height: 17px;
+  min-height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.lbList .lbMe {
+  color: #7df5cb;
+  font-weight: 700;
+}

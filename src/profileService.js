@@ -1,6 +1,7 @@
 import { readForge } from './rpgLoot.js'
 import { newHunt, readHunt } from './hubEvents.js'
 import { parseCourse } from './course.js'
+import { cloud } from './cloudService.js'
 export const defaults = {
   hair: '#2d2132',
   top: '#ff6125',
@@ -12,7 +13,7 @@ export const defaults = {
   head: 'Curls',
   tag: true,
 }
-const make = (name) => ({
+export const make = (name) => ({
   name,
   outfit: { ...defaults },
   hunt: newHunt(),
@@ -28,7 +29,7 @@ const make = (name) => ({
   },
   courses: [],
 })
-function username(s) {
+export function username(s) {
   const name = s.trim()
   if (!/^[a-zA-Z0-9_-]{2,20}$/.test(name) || name.toLowerCase() === 'guest')
     throw Error(
@@ -58,7 +59,7 @@ async function verify(pin, salt) {
   )
   return Array.from(new Uint8Array(bits)).join('.')
 }
-function checked(data, name) {
+export function checked(data, name) {
   const profile = make(name)
   profile.hunt = readHunt(data.hunt)
   profile.forge = readForge(data.forge)
@@ -99,6 +100,19 @@ function checked(data, name) {
 }
 export class ProfileService {
   current = make('Guest')
+  mode = 'guest' // 'guest' | 'local' | 'cloud'
+  cloudEmail = ''
+  cloudUserId = ''
+  cloudClient = cloud
+
+  constructor(cloudClient = cloud) {
+    this.cloudClient = cloudClient
+  }
+
+  isCloud() {
+    return this.mode === 'cloud' && Boolean(this.cloudClient?.isSignedIn())
+  }
+
   key(name) {
     return 'kinetic.profile.1.' + name.toLowerCase()
   }
@@ -107,6 +121,9 @@ export class ProfileService {
   }
   guest() {
     this.auth = null
+    this.mode = 'guest'
+    this.cloudEmail = ''
+    this.cloudUserId = ''
     this.current = make('Guest')
     try {
       const prev = this.read('Guest')
@@ -134,7 +151,7 @@ export class ProfileService {
       record?.auth?.salt ||
       Array.from(crypto.getRandomValues(new Uint8Array(16)))
     const hash = await verify(pin, salt)
-    if (record && record.auth.hash !== hash)
+    if (record && record.auth && record.auth.hash !== hash)
       throw Error('Incorrect PIN for this local profile.')
     if (backup && backup.version !== 1)
       throw Error('Unsupported profile version.')
@@ -147,9 +164,110 @@ export class ProfileService {
     localStorage.setItem(this.key(name), JSON.stringify({ auth, profile }))
     this.current = profile
     this.auth = auth
+    this.mode = 'local'
+    this.cloudEmail = ''
+    this.cloudUserId = ''
     return profile
   }
+  applyCloudProfile(cloudData, user) {
+    const cleanName = username(cloudData?.name || user?.username || 'Runner')
+    let profile
+    try {
+      profile = checked(
+        {
+          outfit: cloudData?.outfit || {},
+          hunt: cloudData?.hunt || {},
+          forge: cloudData?.forge || {},
+          stats: cloudData?.stats || {},
+          courses: Array.isArray(cloudData?.courses) ? cloudData.courses : [],
+        },
+        cleanName,
+      )
+    } catch {
+      // Fallback: salvage everything except malformed courses
+      profile = checked(
+        {
+          outfit: cloudData?.outfit || {},
+          hunt: cloudData?.hunt || {},
+          forge: cloudData?.forge || {},
+          stats: cloudData?.stats || {},
+          courses: [],
+        },
+        cleanName,
+      )
+    }
+    this.current = profile
+    this.auth = null
+    this.mode = 'cloud'
+    this.cloudEmail = user?.email || ''
+    this.cloudUserId = user?.id || ''
+    try {
+      localStorage.setItem(
+        'kinetic.profile.cloud.' + this.cloudUserId,
+        JSON.stringify({ cloud: true, profile }),
+      )
+    } catch {}
+    return profile
+  }
+  async signUpGlobal({
+    email,
+    password,
+    username: rawName,
+    carryProgress = true,
+    redirectTo = '',
+  }) {
+    const cleanName = username(rawName)
+    const initialProfile = carryProgress
+      ? { ...JSON.parse(JSON.stringify(this.current)), name: cleanName }
+      : make(cleanName)
+    const res = await this.cloudClient.signUp({
+      email,
+      password,
+      username: cleanName,
+      initialProfile,
+      redirectTo,
+    })
+    if (res.status === 'signed_in' && res.profile) {
+      this.applyCloudProfile(res.profile, res.user)
+    }
+    return res
+  }
+  async signInGlobal({ email, password }) {
+    const res = await this.cloudClient.signIn({
+      email,
+      password,
+      fallbackProfile: this.current,
+    })
+    if (res?.profile) this.applyCloudProfile(res.profile, res.user)
+    return res
+  }
+  async signOutGlobal() {
+    await this.cloudClient.signOut()
+    return this.guest()
+  }
+  async syncNow() {
+    if (!this.isCloud()) return false
+    await this.cloudClient.upsertProfile(this.current)
+    return true
+  }
+  async restoreCloudSession(hash = '') {
+    const res = await this.cloudClient.restoreSession(hash)
+    if (res?.profile) {
+      return this.applyCloudProfile(res.profile, res.user)
+    }
+    return null
+  }
   save() {
+    if (this.mode === 'cloud' && this.cloudUserId) {
+      localStorage.setItem(
+        'kinetic.profile.cloud.' + this.cloudUserId,
+        JSON.stringify({ cloud: true, profile: this.current }),
+      )
+      if (this.cloudClient?.isSignedIn()) {
+        this.cloudClient.scheduleProfileSync(this.current)
+      }
+      return
+    }
     localStorage.setItem(
       this.key(this.current.name),
       JSON.stringify({ auth: this.auth, profile: this.current }),

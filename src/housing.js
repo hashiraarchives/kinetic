@@ -1,6 +1,7 @@
 import { profiles } from './profileService.js'
 import { parseCourse } from './course.js'
 import { net, sanitizeHouseCode } from './netService.js'
+import { cloud } from './cloudService.js'
 
 const CACHE_PREFIX = 'kinetic.house.v1.'
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -13,16 +14,22 @@ export function generateHouseCode(prefix = 'KIN') {
 }
 
 export class HousingSystem {
-  active = null // { code, title, hostId, hostName, isHost, cobuild, loaded }
+  active = null // { code, title, hostId, hostName, isHost, cobuild, loaded, cloudSaved }
   advertiseTimer = 0
   reqTimer = 0
+  cloudClient = cloud
 
-  constructor(game) {
+  constructor(game, cloudClient = cloud) {
     this.game = game
+    this.cloudClient = cloudClient
     net.on('house', (m) => this.onMessage(m))
     net.on('join', (peer) => {
       if (this.active?.isHost) this.sendSync(peer.id)
     })
+  }
+
+  canUseCloud() {
+    return typeof location !== 'undefined' || Boolean(this.cloudClient?._fetch)
   }
 
   cacheKey(code) {
@@ -54,6 +61,18 @@ export class HousingSystem {
     return this.active.isHost || this.active.cobuild
   }
 
+  _cloudPayload(json) {
+    return {
+      code: this.active.code,
+      title: this.active.title,
+      hostName: this.active.hostName,
+      json,
+      pieces: this.game.builder.pieces.length,
+      playable: this.game.builder.gates.length === 2,
+      cobuild: this.active.cobuild,
+    }
+  }
+
   host(title = 'My Kinetic House', customCode = '') {
     const code = customCode
       ? sanitizeHouseCode(customCode)
@@ -70,6 +89,7 @@ export class HousingSystem {
       isHost: true,
       cobuild: this.active?.cobuild || false,
       loaded: true,
+      cloudSaved: false,
     }
     const json = this.game.builder.serialize()
     this.saveCache(code, cleanTitle, hostName, json)
@@ -89,6 +109,22 @@ export class HousingSystem {
       'housing',
       { label: 'Copy ' + code, cmd: '/house code' },
     )
+    if (profiles.isCloud() && this.canUseCloud()) {
+      const payload = this._cloudPayload(json)
+      this.cloudClient
+        .publishHouse(payload)
+        .then(() => {
+          if (this.active?.code === code) this.active.cloudSaved = true
+          this.game.chat?.push(
+            '',
+            '[Housing] ☁ Saved to Kinetic Cloud — ' +
+              code +
+              ' stays visitable 24/7 even when you go offline!',
+            'housing',
+          )
+        })
+        .catch(() => {})
+    }
     this.game.message('Housing open · Code ' + code)
     return this.active
   }
@@ -96,7 +132,11 @@ export class HousingSystem {
   visit(rawCode, autoPlay = false) {
     const code = sanitizeHouseCode(rawCode)
     if (!code || code.length < 3) {
-      this.game.chat?.push('', 'Enter a valid Housing code (e.g. /visit KIN-4821).', 'err')
+      this.game.chat?.push(
+        '',
+        'Enter a valid Housing code (e.g. /visit KIN-4821).',
+        'err',
+      )
       return false
     }
     const cached = this.readCache(code)
@@ -110,6 +150,7 @@ export class HousingSystem {
       cobuild: !!dirEntry?.cobuild,
       loaded: !!cached,
       autoPlay,
+      cloudSaved: false,
     }
     if (cached) {
       try {
@@ -127,10 +168,71 @@ export class HousingSystem {
       '',
       '[Housing] Joining House ' +
         code +
-        (cached ? ' ("' + this.active.title + '")' : ' · Syncing course from host…'),
+        (cached
+          ? ' ("' + this.active.title + '")'
+          : ' · Syncing course from host or Kinetic Cloud…'),
       'housing',
     )
+    if (!this.active.loaded && this.canUseCloud()) {
+      this.loadFromCloud(code)
+    }
     return true
+  }
+
+  async loadFromCloud(code) {
+    try {
+      const saved = await this.cloudClient.loadHouse(code)
+      if (!saved?.json) return false
+      if (!this.active || this.active.code !== code || this.active.loaded)
+        return false
+      parseCourse(saved.json)
+      this.game.builder.load(saved.json)
+      this.game.blocks = this.game.builder.blocks
+      this.game.gates = this.game.builder.gates
+      this.active.loaded = true
+      this.active.cloudSaved = true
+      this.active.title = String(saved.title || this.active.title).slice(0, 36)
+      this.active.hostName = String(
+        saved.hostName || this.active.hostName,
+      ).slice(0, 24)
+      this.active.cobuild = Boolean(saved.cobuild)
+      this.saveCache(code, this.active.title, this.active.hostName, saved.json)
+      this.game.chat?.push(
+        '',
+        '[Housing] ☁ Loaded 24/7 Cloud House "' +
+          this.active.title +
+          '" by ' +
+          this.active.hostName +
+          ' (' +
+          this.game.builder.pieces.length +
+          ' pieces)',
+        'housing',
+      )
+      if (this.active.autoPlay && this.game.builder.gates.length === 2) {
+        this.game.switch('Play', 0, true)
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async listAllHouses(limit = 16) {
+    const merged = new Map()
+    for (const item of net.houses.values()) {
+      merged.set(item.code, { ...item, live: true })
+    }
+    if (this.canUseCloud()) {
+      try {
+        const cloudList = await this.cloudClient.listHouses(limit)
+        for (const item of cloudList) {
+          const prev = merged.get(item.code)
+          if (prev) merged.set(item.code, { ...prev, cloud: true })
+          else merged.set(item.code, { ...item, live: false, cloud: true })
+        }
+      } catch {}
+    }
+    return Array.from(merged.values()).slice(0, limit)
   }
 
   close() {
@@ -142,13 +244,21 @@ export class HousingSystem {
     }
     this.active = null
     net.connect('plaza')
-    this.game.chat?.push('', '[Housing] Left House ' + code + ' → returned to #plaza', 'housing')
+    this.game.chat?.push(
+      '',
+      '[Housing] Left House ' + code + ' → returned to #plaza',
+      'housing',
+    )
     return true
   }
 
   toggleCobuild() {
     if (!this.active?.isHost) {
-      this.game.chat?.push('', '[Housing] Only the House host can toggle Co-Build.', 'err')
+      this.game.chat?.push(
+        '',
+        '[Housing] Only the House host can toggle Co-Build.',
+        'err',
+      )
       return false
     }
     this.active.cobuild = !this.active.cobuild
@@ -158,10 +268,18 @@ export class HousingSystem {
       cobuild: this.active.cobuild,
     })
     this.advertise()
+    if (profiles.isCloud() && this.canUseCloud()) {
+      this.cloudClient.scheduleHouseSync(
+        this._cloudPayload(this.game.builder.serialize()),
+        500,
+      )
+    }
     this.game.chat?.push(
       '',
       '[Housing] Co-Build is now ' +
-        (this.active.cobuild ? 'ON (guests can build)' : 'OFF (guests play/explore only)'),
+        (this.active.cobuild
+          ? 'ON (guests can build)'
+          : 'OFF (guests play/explore only)'),
       'housing',
     )
     return this.active.cobuild
@@ -179,7 +297,12 @@ export class HousingSystem {
       cobuild: this.active.cobuild,
       json,
     })
-    if (this.active.isHost) this.advertise()
+    if (this.active.isHost) {
+      this.advertise()
+      if (profiles.isCloud() && this.canUseCloud()) {
+        this.cloudClient.scheduleHouseSync(this._cloudPayload(json))
+      }
+    }
   }
 
   requestSync() {
@@ -222,7 +345,13 @@ export class HousingSystem {
     }
     if (m.action === 'sync' || m.action === 'patch') {
       if (m.action === 'sync' && m.targetId && m.targetId !== net.id) return
-      if (m.action === 'patch' && !this.active.isHost && !this.active.cobuild && m.id !== this.active.hostId && this.active.hostId)
+      if (
+        m.action === 'patch' &&
+        !this.active.isHost &&
+        !this.active.cobuild &&
+        m.id !== this.active.hostId &&
+        this.active.hostId
+      )
         return
       try {
         parseCourse(m.json)
@@ -237,7 +366,12 @@ export class HousingSystem {
           this.active.hostId = m.id
           this.active.cobuild = !!m.cobuild
         }
-        this.saveCache(this.active.code, this.active.title, this.active.hostName, m.json)
+        this.saveCache(
+          this.active.code,
+          this.active.title,
+          this.active.hostName,
+          m.json,
+        )
         if (!wasLoaded) {
           this.game.chat?.push(
             '',
@@ -261,13 +395,18 @@ export class HousingSystem {
       this.active.cobuild = !!m.cobuild
       this.game.chat?.push(
         '',
-        '[Housing] Host turned Co-Build ' + (this.active.cobuild ? 'ON' : 'OFF'),
+        '[Housing] Host turned Co-Build ' +
+          (this.active.cobuild ? 'ON' : 'OFF'),
         'housing',
       )
       return
     }
     if (m.action === 'close' && !this.active.isHost) {
-      this.game.chat?.push('', '[Housing] Host closed House ' + this.active.code + '.', 'housing')
+      this.game.chat?.push(
+        '',
+        '[Housing] Host closed House ' + this.active.code + '.',
+        'housing',
+      )
       this.active = null
     }
   }

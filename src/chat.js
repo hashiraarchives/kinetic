@@ -3,6 +3,7 @@ import { profiles } from './profileService.js'
 import { EXPRESSIONS } from './avatarRenderer.js'
 import { audio } from './audioService.js'
 import { net, sanitizeRoom, sanitizeHouseCode } from './netService.js'
+import { cloud } from './cloudService.js'
 
 const MAX_LINES = 120
 const COMMANDS = [
@@ -17,6 +18,8 @@ const COMMANDS = [
   '/housing',
   '/visit',
   '/join',
+  '/leaderboard',
+  '/lb',
   '/creative',
   '/hub',
   '/lobby',
@@ -384,6 +387,10 @@ export class ChatSystem {
       return this.handleHousing(['visit', ...args])
     if (key === 'house' || key === 'housing') return this.handleHousing(args)
 
+    // Global Leaderboards: /leaderboard, /lb, /top
+    if (['leaderboard', 'lb', 'top'].includes(key))
+      return this.handleLeaderboard(args)
+
     // Room & Community
     if (key === 'room') {
       const next = sanitizeRoom(rest || 'plaza')
@@ -432,9 +439,55 @@ export class ChatSystem {
     )
     this.push(
       '',
-      'Social: /room <name>, /pvp, /who, /happy /fierce /surprised /smirk /wink /neutral',
+      'Social: /leaderboard [score|wave|summit|skyline|eggs], /room <name>, /pvp, /who, /happy /fierce /surprised /smirk /wink /neutral',
       'sys',
     )
+    return true
+  }
+
+  handleLeaderboard(args) {
+    const raw = (args[0] || 'score').toLowerCase()
+    const cat = ['score', 'wave', 'summit', 'skyline', 'eggs'].includes(raw)
+      ? raw
+      : 'score'
+    if (typeof location === 'undefined' && !cloud._fetch) {
+      this.push('', '[Leaderboard] Offline in local test mode.', 'sys')
+      return true
+    }
+    this.push('', '[Leaderboard] Loading global top 5 (' + cat + ')…', 'sys')
+    cloud
+      .getLeaderboard(cat, 5)
+      .then((rows) => {
+        if (!rows.length) {
+          this.push(
+            '',
+            '[Leaderboard] No global records yet in "' +
+              cat +
+              '". Sign in globally and play to claim #1!',
+            'sys',
+          )
+          return
+        }
+        const summary = rows
+          .map((r, i) => {
+            const v =
+              cat === 'summit'
+                ? Number(r.best_summit).toFixed(2) + 's'
+                : cat === 'skyline'
+                  ? Number(r.best_roof).toFixed(2) + 's'
+                  : cat === 'wave'
+                    ? 'W' + r.highest_wave
+                    : cat === 'eggs'
+                      ? r.total_eggs + ' eggs'
+                      : r.best_score + ' pts'
+            return '#' + (i + 1) + ' ' + r.username + ' (' + v + ')'
+          })
+          .join(' · ')
+        this.push('', '[Top ' + cat + '] ' + summary, 'sys')
+      })
+      .catch(() => {
+        this.push('', '[Leaderboard] Could not load rankings right now.', 'err')
+      })
     return true
   }
 
@@ -498,18 +551,12 @@ export class ChatSystem {
     }
     if (sub === 'list' || sub === 'browse') {
       const list = Array.from(net.houses.values())
-      if (!list.length) {
-        this.push(
-          '',
-          '[Housing] No public Houses found yet. Create yours in Creative with /house create <title>!',
-          'housing',
-        )
-        return true
-      }
+      const seen = new Set()
       for (const item of list) {
+        seen.add(item.code)
         this.push(
           '',
-          '[Housing] ' +
+          '[Housing] 🟢 ' +
             item.code +
             ' · "' +
             item.title +
@@ -522,6 +569,53 @@ export class ChatSystem {
             ' online)',
           'housing',
           { label: 'Visit ' + item.code, cmd: '/visit ' + item.code },
+        )
+      }
+      if (typeof location !== 'undefined' || cloud._fetch) {
+        cloud
+          .listHouses(10)
+          .then((cloudList) => {
+            let added = 0
+            for (const item of cloudList) {
+              if (seen.has(item.code)) continue
+              added++
+              this.push(
+                '',
+                '[Housing] ☁ 24/7 ' +
+                  item.code +
+                  ' · "' +
+                  item.title +
+                  '" by ' +
+                  item.host +
+                  ' (' +
+                  item.pieces +
+                  ' pcs)',
+                'housing',
+                { label: 'Visit ' + item.code, cmd: '/visit ' + item.code },
+              )
+            }
+            if (!list.length && !added) {
+              this.push(
+                '',
+                '[Housing] No public Houses found yet. Create yours in Creative with /house create <title>!',
+                'housing',
+              )
+            }
+          })
+          .catch(() => {
+            if (!list.length) {
+              this.push(
+                '',
+                '[Housing] No public Houses found yet. Create yours in Creative with /house create <title>!',
+                'housing',
+              )
+            }
+          })
+      } else if (!list.length) {
+        this.push(
+          '',
+          '[Housing] No public Houses found yet. Create yours in Creative with /house create <title>!',
+          'housing',
         )
       }
       return true
@@ -942,14 +1036,28 @@ export function socialPanel({ el, btn, grid, game, menu, resume, panel }) {
     hRow,
   )
 
-  const liveHouses = Array.from(net.houses.values())
-  if (liveHouses.length) {
-    const hList = el('div', '')
-    hList.className = 'records'
-    for (const item of liveHouses.slice(0, 6)) {
+  const hList = el('div', '')
+  hList.className = 'records'
+  const renderHouses = (items) => {
+    hList.replaceChildren()
+    if (!items.length) {
+      el('span', 'No public Houses yet — host one in Creative!', hList)
+      el('strong', '☁ 24/7', hList)
+      return
+    }
+    for (const item of items.slice(0, 8)) {
+      const tag = item.live ? '🟢 ' : '☁ '
       el(
         'span',
-        item.code + ' · ' + item.title + ' (' + item.host + ', ' + item.pieces + ' pcs)',
+        tag +
+          item.code +
+          ' · ' +
+          item.title +
+          ' (' +
+          item.host +
+          ', ' +
+          item.pieces +
+          ' pcs)',
         hList,
       )
       btn(
@@ -961,6 +1069,18 @@ export function socialPanel({ el, btn, grid, game, menu, resume, panel }) {
         hList,
       )
     }
+  }
+  const liveHouses = Array.from(net.houses.values()).map((x) => ({
+    ...x,
+    live: true,
+  }))
+  renderHouses(liveHouses)
+  if (h?.canUseCloud?.()) {
+    h.listAllHouses(8)
+      .then((all) => {
+        if (game.page === 'social') renderHouses(all)
+      })
+      .catch(() => {})
   }
 
   // === PARTY SECTION ===
@@ -1083,5 +1203,7 @@ export function socialPanel({ el, btn, grid, game, menu, resume, panel }) {
     )
   }
 
-  btn('Resume', () => resume(), panel, true)
+  const foot = grid()
+  btn('🏆 Global Leaderboards', () => menu('leaderboard'), foot)
+  btn('Resume', () => resume(), foot, true)
 }
