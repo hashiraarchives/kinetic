@@ -79,11 +79,47 @@ const BOT_PROFILES = [
 ]
 
 const BOT_COMBO = [
-  { kind: 'jab', a: 0.12, s: 0.1, r: 0.16, dmg: 12, force: 3.4 },
-  { kind: 'cross', a: 0.14, s: 0.11, r: 0.18, dmg: 17, force: 4.9 },
-  { kind: 'hook', a: 0.16, s: 0.11, r: 0.2, dmg: 21, force: 5.9 },
-  { kind: 'uppercut', a: 0.18, s: 0.12, r: 0.24, dmg: 27, force: 7.4 },
+  { kind: 'jab', a: 0.14, s: 0.1, r: 0.18, dmg: 12, force: 3.3 },
+  { kind: 'cross', a: 0.16, s: 0.11, r: 0.2, dmg: 17, force: 4.7 },
+  { kind: 'hook', a: 0.18, s: 0.11, r: 0.22, dmg: 21, force: 5.7 },
+  { kind: 'uppercut', a: 0.21, s: 0.12, r: 0.26, dmg: 27, force: 7.2 },
 ]
+
+export const BOT_SKILLS = {
+  chill: {
+    label: 'Chill',
+    speed: 4.7,
+    accel: 17,
+    punchCool: [0.9, 1.35],
+    dmgScale: 0.72,
+    turnRate: 7.5,
+    recoverChance: 0.42,
+    recoverDelay: 0.36,
+    airControl: 0.52,
+  },
+  balanced: {
+    label: 'Balanced',
+    speed: 5.5,
+    accel: 20,
+    punchCool: [0.65, 1.05],
+    dmgScale: 0.88,
+    turnRate: 9.5,
+    recoverChance: 0.7,
+    recoverDelay: 0.26,
+    airControl: 0.66,
+  },
+  pro: {
+    label: 'Pro',
+    speed: 6.3,
+    accel: 24,
+    punchCool: [0.46, 0.76],
+    dmgScale: 1.0,
+    turnRate: 12,
+    recoverChance: 0.86,
+    recoverDelay: 0.18,
+    airControl: 0.8,
+  },
+}
 
 export function mulberry32(seed) {
   let a = (Number(seed) >>> 0) || 1337
@@ -340,6 +376,8 @@ export function generateArenaLayout(
 export class SumoArenaSystem {
   active = false
   format = '1v1' // '1v1' | '1v1v1'
+  opponentMode = 'auto' // 'auto' | 'bots' | 'players'
+  botSkill = 'balanced' // 'chill' | 'balanced' | 'pro'
   tntRun = true
   selectedTemplate = -1 // -1 = Random every round
   lastTemplate = -1
@@ -347,7 +385,7 @@ export class SumoArenaSystem {
   round = 1
   scores = new Map() // fighterId -> round wins
   targetWins = 2 // Best-of-3 (First to 2)
-  state = 'idle' // 'idle' | 'countdown' | 'fight' | 'round_over' | 'match_over'
+  state = 'idle' // 'idle' | 'waiting' | 'countdown' | 'fight' | 'round_over' | 'match_over'
   timer = 0
   elapsed = 0
   layout = null
@@ -382,12 +420,18 @@ export class SumoArenaSystem {
 
   enter({
     format = this.format,
+    opponentMode = this.opponentMode,
+    botSkill = this.botSkill,
     templateIdx = this.selectedTemplate,
     tntRun = this.tntRun,
     seed = null,
     resetMatch = true,
   } = {}) {
     this.format = format === '1v1v1' ? '1v1v1' : '1v1'
+    this.opponentMode = ['bots', 'players', 'auto'].includes(opponentMode)
+      ? opponentMode
+      : 'auto'
+    this.botSkill = BOT_SKILLS[botSkill] ? botSkill : 'balanced'
     this.selectedTemplate = templateIdx
     this.tntRun = Boolean(tntRun)
     this.active = true
@@ -507,10 +551,13 @@ export class SumoArenaSystem {
       this.blocks.push(t)
     }
 
-    // Assign spawns: slot 0 = local player (or sorted peer index in multiplayer), remaining = live peers or AI bots!
-    const roomPeers = Array.from(net.peers.values())
-      .filter((p) => p.mode === 'Arena')
-      .sort((a, b) => a.id.localeCompare(b.id))
+    // Assign spawns based on opponentMode: 'bots' (AI only), 'players' (real players only), or 'auto' (real players + bots fill)
+    const roomPeers =
+      this.opponentMode === 'bots'
+        ? []
+        : Array.from(net.peers.values())
+            .filter((p) => p.mode === 'Arena')
+            .sort((a, b) => a.id.localeCompare(b.id))
     const totalSlots = this.format === '1v1v1' ? 3 : 2
     const participants = [
       { id: net.id, name: profiles.current.name || 'You', isLocal: true },
@@ -533,24 +580,47 @@ export class SumoArenaSystem {
     this.game.player.voidFloor = (this.layout?.voidY ?? -7.5) - 2
     this.game.player.boxingStance = 1.5
 
-    // Fill any empty fighter slots with smart athletic Sumo-Parkour AI bots!
-    const botsNeeded = Math.max(0, totalSlots - participants.length)
-    let botCursor = 0
-    for (let s = 0; s < totalSlots && botCursor < botsNeeded; s++) {
-      const taken = participants.some(
-        (_, idx) => idx % this.layout.spawns.length === s,
-      )
-      if (taken) continue
-      const sp = this.layout.spawns[s % this.layout.spawns.length]
-      this.spawnBot(BOT_PROFILES[botCursor % BOT_PROFILES.length], sp, botCursor)
-      botCursor++
+    if (this.opponentMode === 'players') {
+      // Real Players Only: never spawn bots; wait cleanly if room needs more players!
+      if (participants.length < totalSlots) {
+        this.state = 'waiting'
+        this.timer = 0
+        this.game.message(
+          'Waiting for Real Players (' +
+            participants.length +
+            '/' +
+            totalSlots +
+            ') · Share room link or /p warp',
+        )
+        return
+      }
+    } else {
+      // 'bots' or 'auto': fill remaining fighter slots with athletic AI rivals
+      const botsNeeded = Math.max(0, totalSlots - participants.length)
+      let botCursor = 0
+      for (let s = 0; s < totalSlots && botCursor < botsNeeded; s++) {
+        const taken = participants.some(
+          (_, idx) => idx % this.layout.spawns.length === s,
+        )
+        if (taken) continue
+        const sp = this.layout.spawns[s % this.layout.spawns.length]
+        this.spawnBot(BOT_PROFILES[botCursor % BOT_PROFILES.length], sp, botCursor)
+        botCursor++
+      }
     }
 
+    const oppLabel =
+      this.opponentMode === 'players'
+        ? 'Real PVP'
+        : this.opponentMode === 'bots'
+          ? BOT_SKILLS[this.botSkill].label + ' Bots'
+          : 'Auto'
     const modeTag =
       this.format.toUpperCase() +
       ' · ' +
       this.layout.name +
-      (this.tntRun ? ' (TNT Run)' : ' (Classic Sumo)')
+      ' · ' +
+      oppLabel
     this.game.message('Round ' + this.round + ' · ' + modeTag)
   }
 
@@ -584,12 +654,25 @@ export class SumoArenaSystem {
       kb: 0,
       jumpsLeft: 1,
       dashCool: 0,
-      punchCool: 0.4,
+      punchCool: 0.55 + Math.random() * 0.35,
       comboStep: 0,
+      burstCount: 0,
       punch: null,
       boxing: 1,
       phase: 0,
       hitFlash: 0,
+      stun: 0,
+      intent: index % 2 === 0 ? 'press' : 'strafe',
+      intentTimer: 0.7 + Math.random() * 1.1,
+      strafeDir: index % 2 === 0 ? 1 : -1,
+      airFallTime: 0,
+      triedRecover: false,
+      lastCheckX: sp.x,
+      lastCheckZ: sp.z,
+      checkTimer: 0,
+      stuckTimer: 0,
+      unstuckTimer: 0,
+      unstuckTarget: null,
     }
     this.bots.push(bot)
   }
@@ -673,6 +756,10 @@ export class SumoArenaSystem {
         const addKb = Math.round(move.dmg * (crit ? 1.25 : 1))
         bot.kb += addKb
         bot.hitFlash = 0.16
+        bot.stun = max(bot.stun || 0, move.kind === 'uppercut' ? 0.38 : 0.24)
+        if (bot.punch?.phase === 'anticipation') bot.punch = null
+        bot.airFallTime = 0
+        bot.triedRecover = false
         const hDir = new V(dir.x, 0, dir.z)
         if (hDir.lengthSq() < 0.001) hDir.set(0, 0, -1)
         hDir.normalize()
@@ -754,6 +841,8 @@ export class SumoArenaSystem {
       this.game.message('PERFECT PARRY! Counter-shoved ' + attackerName)
       if (attackerObj) {
         attackerObj.kb += 18
+        attackerObj.stun = 0.45
+        attackerObj.punch = null
         attackerObj.vx = -dx * 9.5
         attackerObj.vz = -dz * 9.5
         attackerObj.vy = 4.5
@@ -784,8 +873,10 @@ export class SumoArenaSystem {
   onNetMessage(m) {
     if (!m?.action) return
     if (m.action === 'start' && this.active) {
-      if (m.seed && m.seed !== this.seed) {
+      if (m.seed && (m.seed !== this.seed || this.state === 'waiting')) {
         this.format = m.format || this.format
+        this.opponentMode = m.opponentMode || this.opponentMode
+        this.botSkill = m.botSkill || this.botSkill
         this.tntRun = m.tntRun !== false
         this.buildRound(m.seed, m.templateIdx ?? -1)
       }
@@ -812,25 +903,27 @@ export class SumoArenaSystem {
       action: 'start',
       seed: this.seed,
       format: this.format,
+      opponentMode: this.opponentMode,
+      botSkill: this.botSkill,
       templateIdx: this.layout?.templateIdx ?? -1,
       tntRun: this.tntRun,
     })
   }
 
-  // Pick safest nearby tile for AI bot recovery / TNT avoidance
-  findSafeTile(x, y, z, preferCenter = false) {
+  // Pick safest nearby tile for AI bot recovery, unstuck escape, or TNT avoidance
+  findSafeTile(x, y, z, preferCenter = false, exclude = null) {
     let best = null
     let bestScore = Infinity
     for (const b of this.blocks) {
-      if (b.kind === 6 || b.kind === 3) continue
+      if (b === exclude || b.kind === 6 || b.kind === 3) continue
       if (b.state === 'gone' || b.state === 'cracking') continue
       const d = hypot(b.x - x, b.z - z)
       const dy = b.y - y
-      if (dy > 3.2) continue
-      let score = d
+      if (dy > 2.4) continue
+      let score = d + (dy > 0.5 ? dy * 1.4 : 0)
       if (b.state === 'ignited') score += 5.5
-      if (b.kind === 11 && y < -1.5) score -= 4.5 // love trampolines when on lower deck!
-      if (preferCenter) score += hypot(b.x, b.z) * 0.45
+      if (b.kind === 11 && (y < -1.2 || hypot(x, z) > 8.5)) score -= 5.2
+      if (preferCenter) score += hypot(b.x, b.z) * 0.42
       if (score < bestScore) {
         bestScore = score
         best = b
@@ -845,10 +938,13 @@ export class SumoArenaSystem {
       bot.tag.hidden = true
       return
     }
+    const skill = BOT_SKILLS[this.botSkill] || BOT_SKILLS.balanced
     bot.rig.body.visible = true
     bot.dashCool = max(0, bot.dashCool - dt)
     bot.punchCool = max(0, bot.punchCool - dt)
     bot.hitFlash = max(0, bot.hitFlash - dt)
+    bot.stun = max(0, (bot.stun || 0) - dt)
+    bot.unstuckTimer = max(0, (bot.unstuckTimer || 0) - dt)
 
     // Advance bot's active boxing punch
     if (bot.punch) {
@@ -865,7 +961,7 @@ export class SumoArenaSystem {
         a.progress = (a.age - t1) / a.s
         if (!a.hitDone) {
           a.hitDone = true
-          this.resolveBotPunch(bot, a)
+          this.resolveBotPunch(bot, a, skill)
         }
       } else if (a.age < t3) {
         a.phase = 'recovery'
@@ -887,17 +983,68 @@ export class SumoArenaSystem {
     const candidates = []
     if (this.localAlive) {
       const p = this.game.player
-      candidates.push({ x: p.x, y: p.y, z: p.z, isPlayer: true })
+      candidates.push({ x: p.x, y: p.y, z: p.z, kb: this.localKb, isPlayer: true })
     }
     for (const other of this.bots) {
       if (other !== bot && other.alive)
-        candidates.push({ x: other.x, y: other.y, z: other.z, bot: other })
+        candidates.push({ x: other.x, y: other.y, z: other.z, kb: other.kb, bot: other })
     }
     candidates.sort(
       (a, b) =>
         hypot(a.x - bot.x, a.z - bot.z) - hypot(b.x - bot.x, b.z - bot.z),
     )
     const target = candidates[0] || null
+
+    // Rotate tactical intent dynamically so bots feel human, varied & unpredictable!
+    bot.intentTimer -= dt
+    if (bot.intentTimer <= 0) {
+      const r = Math.random()
+      const nearRim = hypot(bot.x, bot.z) > 7.4
+      bot.intent = nearRim && r < 0.5
+        ? 'center'
+        : r < 0.42
+          ? 'press'
+          : r < 0.76
+            ? 'strafe'
+            : 'bait'
+      bot.intentTimer =
+        bot.intent === 'bait'
+          ? 0.45 + Math.random() * 0.45
+          : 0.85 + Math.random() * 1.15
+      if (Math.random() < 0.55) bot.strafeDir *= -1
+    }
+
+    // Live stuck detector (checks every 0.25s while fighting & grounded)
+    bot.checkTimer += dt
+    if (bot.checkTimer >= 0.25) {
+      const moved = hypot(bot.x - bot.lastCheckX, bot.z - bot.lastCheckZ)
+      bot.lastCheckX = bot.x
+      bot.lastCheckZ = bot.z
+      const distGoal = target ? hypot(target.x - bot.x, target.z - bot.z) : 0
+      if (bot.floor && bot.stun <= 0 && moved < 0.3 && distGoal > 1.8) {
+        bot.stuckTimer += bot.checkTimer
+      } else {
+        bot.stuckTimer = max(0, bot.stuckTimer - bot.checkTimer * 0.8)
+      }
+      bot.checkTimer = 0
+      if (bot.stuckTimer >= 0.55) {
+        // Trigger clean Unstuck Escape!
+        bot.stuckTimer = 0
+        bot.strafeDir *= -1
+        bot.unstuckTimer = 0.85
+        bot.unstuckTarget = this.findSafeTile(
+          bot.x,
+          bot.y,
+          bot.z,
+          true,
+          bot.floor,
+        )
+        if (bot.floor) {
+          bot.vy = 6.9
+          bot.floor = null
+        }
+      }
+    }
 
     // Check ground & TNT hazard right under feet
     const standingTile = bot.floor
@@ -911,103 +1058,253 @@ export class SumoArenaSystem {
     let goalZ = target ? target.z : 0
     let wantJump = false
 
-    if (inDanger) {
+    if (bot.unstuckTimer > 0 && bot.unstuckTarget && bot.unstuckTarget.state !== 'gone') {
+      goalX = bot.unstuckTarget.x
+      goalZ = bot.unstuckTarget.z
+      if (hypot(goalX - bot.x, goalZ - bot.z) > 1.9) wantJump = true
+    } else if (inDanger) {
       const safe = this.findSafeTile(bot.x, bot.y, bot.z, true)
       if (safe) {
         goalX = safe.x
         goalZ = safe.z
         const distSafe = hypot(safe.x - bot.x, safe.z - bot.z)
-        if (distSafe > 1.8 || safe.y > bot.y + 0.35) wantJump = true
+        if (distSafe > 1.85 || safe.y > bot.y + 0.35) wantJump = true
+      }
+    } else if (bot.intent === 'center') {
+      const safeCenter = this.findSafeTile(bot.x, bot.y, bot.z, true)
+      if (safeCenter) {
+        goalX = safeCenter.x
+        goalZ = safeCenter.z
+        if (hypot(goalX - bot.x, goalZ - bot.z) > 2.1 || safeCenter.y > bot.y + 0.35)
+          wantJump = true
       }
     } else if (target) {
-      // Check if direct path to target has a void gap -> jump across it!
-      const dx = target.x - bot.x,
-        dz = target.z - bot.z,
-        dist = hypot(dx, dz) || 1
-      const probeX = bot.x + (dx / dist) * 1.4,
-        probeZ = bot.z + (dz / dist) * 1.4
+      const tdx = target.x - bot.x,
+        tdz = target.z - bot.z,
+        tDist = hypot(tdx, tdz) || 1
+      const tx = tdx / tDist,
+        tz = tdz / tDist
+      // Tangent vector for natural boxing circle-strafing
+      const sx = -tz * bot.strafeDir,
+        sz = tx * bot.strafeDir
+
+      if (bot.intent === 'strafe' && tDist < 4.4) {
+        const radial = tDist > 2.8 ? 0.45 : tDist < 2.0 ? -0.45 : 0
+        goalX = bot.x + (tx * radial + sx * 0.9) * 3.0
+        goalZ = bot.z + (tz * radial + sz * 0.9) * 3.0
+      } else if (bot.intent === 'bait' && tDist < 4.0) {
+        goalX = bot.x + (-tx * 0.72 + sx * 0.65) * 2.6
+        goalZ = bot.z + (-tz * 0.72 + sz * 0.65) * 2.6
+      } else {
+        // Slight angled boxing approach instead of robotic straight beeline
+        goalX = target.x + sx * min(1.1, tDist * 0.28)
+        goalZ = target.z + sz * min(1.1, tDist * 0.28)
+      }
+
+      // Check ahead for void gaps or jumpable ledges
+      const gdx = goalX - bot.x,
+        gdz = goalZ - bot.z,
+        gDist = hypot(gdx, gdz) || 1
+      const probeX = bot.x + (gdx / gDist) * 1.35,
+        probeZ = bot.z + (gdz / gDist) * 1.35
       const hasAhead = this.blocks.some(
         (b) =>
           b.state !== 'gone' &&
           b.kind !== 6 &&
           b.kind !== 3 &&
-          inside(b, probeX, probeZ, 0.35) &&
+          inside(b, probeX, probeZ, 0.36) &&
           abs(b.y - bot.y) < 1.5,
       )
-      if (!hasAhead && dist > 2.2) wantJump = true
-      if (target.y > bot.y + 0.5 && dist < 4.5) wantJump = true
+      if (!hasAhead) {
+        // Verify there IS a landing tile across the gap before blindly jumping into open void!
+        const farX = bot.x + (gdx / gDist) * 3.1,
+          farZ = bot.z + (gdz / gDist) * 3.1
+        const canLandAcross = this.blocks.some(
+          (b) =>
+            b.state !== 'gone' &&
+            b.kind !== 6 &&
+            b.kind !== 3 &&
+            inside(b, farX, farZ, 0.8) &&
+            b.y - bot.y < 1.5 &&
+            b.y > this.layout.voidY + 1,
+        )
+        if (canLandAcross && tDist > 2.1) {
+          wantJump = true
+        } else {
+          // Don't suicide into void — pivot to nearest trampoline or safer center tile!
+          const safe = this.findSafeTile(bot.x, bot.y, bot.z, true, bot.floor)
+          if (safe) {
+            goalX = safe.x
+            goalZ = safe.z
+            if (hypot(safe.x - bot.x, safe.z - bot.z) > 2.0) wantJump = true
+          }
+        }
+      }
+      if (target.y > bot.y + 0.5 && tDist < 4.5) wantJump = true
     }
 
+    // Steering & acceleration (suppressed cleanly during brief hitstun!)
     const dx = goalX - bot.x,
       dz = goalZ - bot.z
     const dist = hypot(dx, dz)
-    const maxSpeed = 6.3
-    if (dist > 0.25) {
-      const nx = dx / dist,
+    if (bot.stun <= 0 && dist > 0.22) {
+      let nx = dx / dist,
         nz = dz / dist
-      const accel = bot.floor ? 24 : 9.5
+      // Avoid running face-first into perimeter Wall-Run walls (kind: 6) or tall pillars!
+      const wallAhead = this.blocks.find(
+        (b) =>
+          (b.kind === 6 || (b.kind === 4 && b.y > bot.y + 0.35)) &&
+          inside(b, bot.x + nx * 0.85, bot.z + nz * 0.85, 0.35) &&
+          bot.y < b.y - 0.15 &&
+          bot.y + 1.7 > b.y - (b.h ?? 4),
+      )
+      if (wallAhead) {
+        if (wallAhead.kind === 4 && wallAhead.y <= bot.y + 1.35) {
+          wantJump = true
+        } else {
+          // Slide smoothly along tangent instead of getting stuck on wall!
+          const tx = -nz * bot.strafeDir,
+            tz = nx * bot.strafeDir
+          nx = tx
+          nz = tz
+        }
+      }
+      const speedMult = bot.intent === 'bait' ? 0.78 : bot.intent === 'strafe' ? 0.88 : 1
+      const maxSpeed = skill.speed * speedMult
+      const accel = bot.floor ? skill.accel : skill.accel * 0.34
       bot.vx += (nx * maxSpeed - bot.vx) * min(1, accel * dt)
       bot.vz += (nz * maxSpeed - bot.vz) * min(1, accel * dt)
-      // Face target if close enough to box, else face movement direction
-      const fx = target && hypot(target.x - bot.x, target.z - bot.z) < 4.5 ? target.x - bot.x : nx
-      const fz = target && hypot(target.x - bot.x, target.z - bot.z) < 4.5 ? target.z - bot.z : nz
+      const fx =
+        target && hypot(target.x - bot.x, target.z - bot.z) < 4.8
+          ? target.x - bot.x
+          : nx
+      const fz =
+        target && hypot(target.x - bot.x, target.z - bot.z) < 4.8
+          ? target.z - bot.z
+          : nz
       const desiredYaw = atan2(-fx, -fz)
       const diff = atan2(sin(desiredYaw - bot.face), cos(desiredYaw - bot.face))
-      bot.face += diff * min(1, 12 * dt)
+      bot.face += diff * min(1, skill.turnRate * dt)
     }
 
-    // Jump & double-jump clutch recovery!
-    if (wantJump && bot.floor) {
-      bot.vy = 7.4
-      bot.floor = null
-    } else if (!bot.floor && bot.vy < -1.8 && bot.jumpsLeft > 0) {
-      const safe = this.findSafeTile(bot.x, bot.y - 1, bot.z, true)
-      if (safe) {
-        bot.jumpsLeft--
-        const sx = safe.x - bot.x,
-          sz = safe.z - bot.z,
-          sd = hypot(sx, sz) || 1
-        bot.vx = (sx / sd) * 6.8
-        bot.vz = (sz / sd) * 6.8
-        bot.vy = 8.4
+    // Jump & fair, skill-gated double-jump air recovery (no instant velocity teleport!)
+    if (bot.floor) {
+      bot.airFallTime = 0
+      bot.triedRecover = false
+      if (wantJump && bot.stun <= 0) {
+        bot.vy = 7.4
+        bot.floor = null
+      }
+    } else if (bot.vy < -2.0) {
+      bot.airFallTime += dt
+      if (
+        !bot.triedRecover &&
+        bot.jumpsLeft > 0 &&
+        bot.stun <= 0 &&
+        bot.airFallTime >= skill.recoverDelay
+      ) {
+        bot.triedRecover = true
+        const chance = max(0.14, skill.recoverChance - bot.kb * 0.0045)
+        if (Math.random() < chance) {
+          const safe = this.findSafeTile(bot.x, bot.y - 0.8, bot.z, true)
+          if (safe && hypot(safe.x - bot.x, safe.z - bot.z) < 9.5) {
+            bot.jumpsLeft--
+            const sx = safe.x - bot.x,
+              sz = safe.z - bot.z,
+              sd = hypot(sx, sz) || 1
+            const c = skill.airControl
+            bot.vx = bot.vx * (1 - c) + (sx / sd) * 5.9 * c
+            bot.vz = bot.vz * (1 - c) + (sz / sd) * 5.9 * c
+            bot.vy = 7.8
+          }
+        }
       }
     }
 
-    // Throw boxing combo when in striking range!
+    // Throw varied, humanlike boxing punches (never while stunned or backing off!)
     if (
       target &&
+      bot.stun <= 0 &&
+      bot.intent !== 'bait' &&
       !bot.punch &&
       bot.punchCool <= 0 &&
-      hypot(target.x - bot.x, target.z - bot.z) < 2.35 &&
-      abs(target.y - bot.y) < 1.35
+      hypot(target.x - bot.x, target.z - bot.z) < 2.25 &&
+      abs(target.y - bot.y) < 1.3
     ) {
-      const move = BOT_COMBO[bot.comboStep % BOT_COMBO.length]
-      bot.comboStep = (bot.comboStep + 1) % BOT_COMBO.length
-      bot.punchCool = 0.42 + Math.random() * 0.22
-      bot.punch = { ...move, age: 0, phase: 'anticipation', progress: 0, hitDone: false }
+      const r = Math.random()
+      const idx =
+        (target.kb || 0) >= 48 && r < 0.38
+          ? 3
+          : r < 0.42
+            ? 0
+            : r < 0.74
+              ? 1
+              : 2
+      const move = BOT_COMBO[idx]
+      const [cMin, cMax] = skill.punchCool
+      bot.burstCount = (bot.burstCount || 0) + 1
+      bot.punchCool = cMin + Math.random() * (cMax - cMin)
+      if (bot.burstCount >= 2 && Math.random() < 0.65) {
+        bot.burstCount = 0
+        bot.intent = 'bait'
+        bot.intentTimer = 0.45 + Math.random() * 0.35
+      }
+      bot.punch = {
+        ...move,
+        age: 0,
+        phase: 'anticipation',
+        progress: 0,
+        hitDone: false,
+      }
     }
 
-    // Gravity + integration + tile/trampoline landing
+    // Gravity + integration + horizontal wall pushout + tile/trampoline landing
     const prevY = bot.y
     bot.vy -= 21 * dt
     bot.x += bot.vx * dt
     bot.y += bot.vy * dt
     bot.z += bot.vz * dt
 
+    // Keep bot from clipping into tall walls / pillars horizontally
+    for (const b of this.blocks) {
+      if (b.state === 'gone' || b.kind === 3 || b.kind === 11) continue
+      const botY = b.y - (b.h ?? 4)
+      if (bot.y >= b.y - 0.14 || bot.y + 1.7 <= botY + 0.05) continue
+      const hx = b.w / 2 + 0.28,
+        hz = b.d / 2 + 0.28
+      const ox = bot.x - b.x,
+        oz = bot.z - b.z
+      const penX = hx - abs(ox),
+        penZ = hz - abs(oz)
+      if (penX > 0 && penZ > 0) {
+        if (penX < penZ) {
+          bot.x = b.x + (ox >= 0 ? hx : -hx)
+          bot.vx *= -0.2
+        } else {
+          bot.z = b.z + (oz >= 0 ? hz : -hz)
+          bot.vz *= -0.2
+        }
+      }
+    }
+
     bot.floor = null
     if (bot.vy <= 0) {
       for (const b of this.blocks) {
         if (b.state === 'gone' || b.kind === 6 || b.kind === 3) continue
         if (
-          inside(b, bot.x, bot.z, 0.24) &&
-          prevY >= b.y - 0.14 &&
-          bot.y <= b.y + 0.06
+          inside(b, bot.x, bot.z, 0.26) &&
+          prevY >= b.y - 0.18 &&
+          bot.y <= b.y + 0.08
         ) {
           bot.y = b.y
           if (b.kind === 11) {
             // Trampoline rebound!
             bot.vy = 13.8
             bot.jumpsLeft = 1
+            bot.triedRecover = false
+            const toCenter = hypot(bot.x, bot.z) || 1
+            bot.vx = (-bot.x / toCenter) * 4.2
+            bot.vz = (-bot.z / toCenter) * 4.2
             audio.playCombatSfx('throw')
           } else {
             bot.vy = 0
@@ -1034,9 +1331,11 @@ export class SumoArenaSystem {
     this.animateBot(bot, dt)
   }
 
-  resolveBotPunch(bot, move) {
+  resolveBotPunch(bot, move, skill = BOT_SKILLS.balanced) {
     const fx = -sin(bot.face),
       fz = -cos(bot.face)
+    const dmg = Math.round(move.dmg * (skill?.dmgScale ?? 0.88))
+    const force = move.force * (skill?.dmgScale ?? 0.88)
     audio.playCombatSfx(move.kind)
     // Check player hit
     if (this.localAlive) {
@@ -1044,10 +1343,10 @@ export class SumoArenaSystem {
       const dx = p.x - bot.x,
         dz = p.z - bot.z,
         dist = hypot(dx, dz)
-      if (dist < 2.45 && abs(p.y - bot.y) < 1.35) {
+      if (dist < 2.38 && abs(p.y - bot.y) < 1.35) {
         const dot = (dx * fx + dz * fz) / max(0.001, dist)
-        if (dot > 0.25) {
-          this.receiveKnock(fx, fz, move.dmg, move.force, move.kind, bot.name, bot)
+        if (dot > 0.3) {
+          this.receiveKnock(fx, fz, dmg, force, move.kind, bot.name, bot)
           return
         }
       }
@@ -1058,9 +1357,10 @@ export class SumoArenaSystem {
       const dx = other.x - bot.x,
         dz = other.z - bot.z,
         dist = hypot(dx, dz)
-      if (dist < 2.45 && abs(other.y - bot.y) < 1.35) {
-        other.kb += move.dmg
-        const launch = (4.4 + move.force * 0.6) * (1 + other.kb / 80)
+      if (dist < 2.38 && abs(other.y - bot.y) < 1.35) {
+        other.kb += dmg
+        other.stun = max(other.stun || 0, 0.24)
+        const launch = (4.4 + force * 0.6) * (1 + other.kb / 80)
         other.vx = fx * launch
         other.vz = fz * launch
         other.vy = max(other.vy, 3.0 + (move.kind === 'uppercut' ? 4.4 : 0.7))
@@ -1146,6 +1446,23 @@ export class SumoArenaSystem {
       if (n.life <= 0) n.label.remove()
     }
     this.popups = this.popups.filter((n) => n.life > 0)
+
+    if (this.state === 'waiting') {
+      // Free warm-up while waiting for real players in room; respawn safely if falling off
+      if (p.y < this.layout.voidY) {
+        p.spawn(this.game.checkpoint)
+        p.voidFloor = (this.layout?.voidY ?? -7.5) - 2
+      }
+      const totalSlots = this.format === '1v1v1' ? 3 : 2
+      const readyPeers = Array.from(net.peers.values()).filter(
+        (peer) => peer.mode === 'Arena',
+      )
+      if (1 + readyPeers.length >= totalSlots) {
+        this.buildRound(this.seed, this.layout.templateIdx)
+        this.broadcastRoundStart()
+      }
+      return
+    }
 
     if (this.state === 'countdown') {
       const prevSec = Math.ceil(this.timer)
@@ -1358,13 +1675,25 @@ export class SumoArenaSystem {
             ')',
         )
       }
+      const totalSlots = this.format === '1v1v1' ? 3 : 2
+      const readyCount =
+        1 +
+        Array.from(net.peers.values()).filter((peer) => peer.mode === 'Arena')
+          .length
       const status =
-        this.state === 'countdown'
-          ? 'STARTS IN ' + Math.max(1, Math.ceil(this.timer))
-          : this.state === 'round_over'
-            ? this.winnerName.toUpperCase() + ' WINS ROUND'
-            : this.layout.name.toUpperCase() +
-              (this.tntRun ? ' · TNT RUN' : ' · SUMO')
+        this.state === 'waiting'
+          ? 'WAITING FOR PLAYERS (' +
+            readyCount +
+            '/' +
+            totalSlots +
+            ') · Share #room=' +
+            net.room
+          : this.state === 'countdown'
+            ? 'STARTS IN ' + Math.max(1, Math.ceil(this.timer))
+            : this.state === 'round_over'
+              ? this.winnerName.toUpperCase() + ' WINS ROUND'
+              : this.layout.name.toUpperCase() +
+                (this.tntRun ? ' · TNT RUN' : ' · SUMO')
       hudEl.textContent =
         this.format.toUpperCase() +
         ' · R' +
@@ -1493,6 +1822,57 @@ export function arenaPanel({ el, btn, grid, game, page, menu, resume, panel }) {
     s.format === '1v1v1',
   )
 
+  el('small', 'OPPONENTS (BOTS VS REAL PLAYERS)')
+  const oppRow = el('div', '')
+  oppRow.className = 'authTabs'
+  for (const [id, label] of [
+    ['bots', '🤖 Bots Only'],
+    ['players', '👥 Real Players Only'],
+    ['auto', '🌐 Auto Fill'],
+  ]) {
+    btn(
+      label,
+      () => {
+        s.opponentMode = id
+        menu('arena')
+      },
+      oppRow,
+      s.opponentMode === id,
+    )
+  }
+
+  if (s.opponentMode !== 'players') {
+    el('small', 'BOT DIFFICULTY')
+    const skillRow = el('div', '')
+    skillRow.className = 'authTabs'
+    for (const [id, cfg] of Object.entries(BOT_SKILLS)) {
+      btn(
+        cfg.label,
+        () => {
+          s.botSkill = id
+          menu('arena')
+        },
+        skillRow,
+        s.botSkill === id,
+      )
+    }
+  } else {
+    const arenaPeers = Array.from(net.peers.values()).filter(
+      (p) => p.mode === 'Arena',
+    ).length
+    const needed = s.format === '1v1v1' ? 3 : 2
+    el(
+      'p',
+      'Real Players Only — no AI bots will spawn. Currently ' +
+        (1 + arenaPeers) +
+        '/' +
+        needed +
+        ' fighters in #' +
+        net.room +
+        '. Invite friends with the room link or /p warp!',
+    )
+  }
+
   el('small', 'ARENA POOL')
   const mapRow = el('div', '')
   mapRow.className = 'authTabs'
@@ -1531,10 +1911,14 @@ export function arenaPanel({ el, btn, grid, game, page, menu, resume, panel }) {
     s.tntRun,
   )
   btn(
-    'Start ' + s.format.toUpperCase() + ' Match →',
+    s.opponentMode === 'players'
+      ? 'Enter ' + s.format.toUpperCase() + ' Player Lobby →'
+      : 'Start ' + s.format.toUpperCase() + ' Match →',
     () => {
       game.startArena({
         format: s.format,
+        opponentMode: s.opponentMode,
+        botSkill: s.botSkill,
         templateIdx: s.selectedTemplate,
         tntRun: s.tntRun,
       })
@@ -1548,6 +1932,8 @@ export function arenaPanel({ el, btn, grid, game, page, menu, resume, panel }) {
     btn('Warp Party Into This Arena (/p warp)', () => {
       game.startArena({
         format: s.format,
+        opponentMode: s.opponentMode,
+        botSkill: s.botSkill,
         templateIdx: s.selectedTemplate,
         tntRun: s.tntRun,
       })

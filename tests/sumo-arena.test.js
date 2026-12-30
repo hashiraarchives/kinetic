@@ -207,6 +207,60 @@ test('1v1 & 1v1v1 Sumo Arenas: TNT tile decay, Boxing knockback, Buckler parry, 
   assert.equal(map.arenaHud.hidden, false)
   g.menu('arena')
   assert.equal(g.page, 'arena')
+  g.resume()
+
+  // 7. Real Players Only mode spawns 0 bots and waits cleanly until enough real players join!
+  g.startArena({ format: '1v1', opponentMode: 'players', templateIdx: 0, seed: 888 })
+  assert.equal(g.sumo.bots.length, 0, 'Real Players Only must not spawn AI bots')
+  assert.equal(g.sumo.state, 'waiting', 'Should wait in lobby when fewer than 2 real players')
+  // Simulate a real player joining the Arena room -> auto-starts countdown!
+  net.receive('state', {
+    id: 'peer_real_1',
+    seq: 201,
+    name: 'RealRival',
+    mode: 'Arena',
+    x: 0,
+    y: 0,
+    z: -4,
+  })
+  g.step(1 / 60)
+  assert.equal(g.sumo.state, 'countdown', 'Match should auto-start once real rival joins Arena')
+  assert.equal(g.sumo.bots.length, 0)
+
+  // 8. Bots Only mode spawns AI even with peers present, supports Chill/Balanced/Pro, hitstun interrupts wind-up, and unstuck works!
+  g.startArena({ format: '1v1', opponentMode: 'bots', botSkill: 'chill', templateIdx: 0, seed: 999 })
+  assert.equal(g.sumo.bots.length, 1, 'Bots Only mode should spawn AI rival regardless of room peers')
+  assert.equal(g.sumo.botSkill, 'chill')
+  for (let i = 0; i < 180; i++) g.step(1 / 60)
+  const b = g.sumo.bots[0]
+  b.alive = true
+  b.x = 0
+  b.y = 0
+  b.z = -1.5
+  b.vx = b.vy = b.vz = 0
+  b.punch = { kind: 'cross', phase: 'anticipation', age: 0.05, a: 0.16, s: 0.11, r: 0.2, dmg: 17, force: 4.7, hitDone: false }
+  g.player.x = 0
+  g.player.y = 0
+  g.player.z = 0
+  g.player.yaw = 0
+  g.player.pitch = 0
+  g.punchCool = 0
+  assert.ok(g.punch(), 'Punch should trigger during fight')
+  for (let i = 0; i < 6; i++) g.step(1 / 60)
+  assert(b.stun > 0, 'Hitting a bot should apply hitstun')
+  assert.equal(b.punch, null, 'Hitstun should interrupt bot anticipation wind-up')
+
+  // Verify stuck detector triggers unstuck escape when bot is immobilized
+  b.stun = 0
+  b.floor = g.sumo.layout.solids[0]
+  b.lastCheckX = b.x
+  b.lastCheckZ = b.z
+  b.stuckTimer = 0.4
+  b.checkTimer = 0.24
+  g.player.x = 6
+  g.player.z = 6
+  g.sumo.stepBot(b, 0.02)
+  assert(b.unstuckTimer > 0, 'Stuck detector should activate unstuck escape maneuver')
 
   // Leaving Arena returns cleanly to Hub and hides Arena HUD
   g.switch('Hub')

@@ -415,20 +415,57 @@ function menu(page, msg = '') {
     if (game.training) btn('Select lesson', () => menu('lessons'))
     if (game.arenaMode) {
       const aRow = grid()
-      btn(
-        '🎲 New Random Arena',
-        () => {
-          game.startArena({
-            format: game.sumo.format,
-            templateIdx: -1,
-            tntRun: game.sumo.tntRun,
-          })
-          resume()
-        },
-        aRow,
-        true,
-      )
-      btn('Arena Settings (1v1 / 1v1v1)', () => menu('arena'), aRow)
+      if (game.sumo.state === 'waiting') {
+        btn(
+          'Copy Arena Invite Link',
+          async () => {
+            const base =
+              typeof location !== 'undefined'
+                ? location.origin + location.pathname
+                : ''
+            const url = net.roomUrl(base)
+            try {
+              await navigator.clipboard.writeText(url)
+              menu('pause', 'Arena room link copied! Send it to friends to start.')
+            } catch {
+              menu('pause', 'Share link: ' + url)
+            }
+          },
+          aRow,
+          true,
+        )
+        btn(
+          'Fill With Bots & Start',
+          () => {
+            game.startArena({
+              format: game.sumo.format,
+              opponentMode: 'auto',
+              botSkill: game.sumo.botSkill,
+              templateIdx: game.sumo.selectedTemplate,
+              tntRun: game.sumo.tntRun,
+            })
+            resume()
+          },
+          aRow,
+        )
+      } else {
+        btn(
+          '🎲 New Random Arena',
+          () => {
+            game.startArena({
+              format: game.sumo.format,
+              opponentMode: game.sumo.opponentMode,
+              botSkill: game.sumo.botSkill,
+              templateIdx: -1,
+              tntRun: game.sumo.tntRun,
+            })
+            resume()
+          },
+          aRow,
+          true,
+        )
+      }
+      btn('Arena Settings (Bots / Players)', () => menu('arena'), aRow)
     }
     if (game.play) btn('Restart course', () => go('Play', 0, game.custom))
     if (game.creative) {
