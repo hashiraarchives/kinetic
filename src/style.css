@@ -465,16 +465,25 @@ small {
   padding-bottom: 7px;
 }
 #hunt,
+#arenaHud,
 #charge {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
 }
-#hunt {
+#hunt,
+#arenaHud {
   top: var(--pad);
   padding: 10px 17px;
-  font: 21px display;
+  font: 19px display;
+  white-space: nowrap;
+}
+#arenaHud {
+  border-color: #ffd24d66;
+  color: #fff2c2;
+  font-size: 16px;
+  letter-spacing: 0.4px;
 }
 #charge {
   top: 56%;

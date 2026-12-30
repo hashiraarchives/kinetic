@@ -953,6 +953,6 @@ export class Player {
       this.vy = 0
       if (!this.flight && last !== b) this.event('land', b)
     } else if (this.action === 'Cartwheel') this.action = ''
-    if (this.y < -5) this.event('fail', 'Missed landing')
+    if (this.y < (this.voidFloor ?? -5)) this.event('fail', 'Missed landing')
   }
 }

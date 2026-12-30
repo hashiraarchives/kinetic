@@ -392,6 +392,8 @@ export class NetService {
       this.emit('party', msg)
     } else if (ch === 'house') {
       this.emit('house', msg)
+    } else if (ch === 'arena') {
+      this.emit('arena', msg)
     } else if (ch === 'dir') {
       const code = sanitizeHouseCode(msg.code)
       if (!code) return
@@ -439,6 +441,10 @@ export class NetService {
 
   sendHouse(payload) {
     this.publish('house', payload)
+  }
+
+  sendArena(payload) {
+    this.publish('arena', payload)
   }
 
   advertiseHouse(info) {

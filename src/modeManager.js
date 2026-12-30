@@ -26,6 +26,7 @@ import { HousingSystem } from './housing.js'
 import { net } from './netService.js'
 import { EXPRESSIONS } from './avatarRenderer.js'
 import { remoteHitboxes } from './remoteAvatars.js'
+import { SumoArenaSystem } from './sumoArena.js'
 
 export const BOXING_COMBO = [
   {
@@ -125,6 +126,7 @@ export class Game {
     this.ghost = new GhostSystem()
     this.chat = new ChatSystem(this)
     this.housing = new HousingSystem(this)
+    this.sumo = new SumoArenaSystem(this)
     this.player.expr = 'neutral'
     settings.apply(this)
     this.switch('Hub')
@@ -211,12 +213,19 @@ export class Game {
     }
     this.broadcastState(true)
   }
+  startArena(opts = {}) {
+    this._pendingArena = opts
+    this.switch('Arena')
+    this.sumo.broadcastRoundStart()
+  }
   switch(mode, lesson = 0, custom = false) {
     this.mode = mode
     this.manualControls = false
     this.controls.hidden = mode === 'Adventure'
     this.adventure = mode === 'Adventure'
+    this.arenaMode = mode === 'Arena'
     this.combat.reset(this.adventure)
+    if (!this.arenaMode) this.sumo.leave()
     this.lesson = lesson
     this.custom = custom
     this.play = mode === 'Play'
@@ -235,7 +244,9 @@ export class Game {
           ? parkBlocks
           : school.visible
             ? trainingBlocks
-            : this.builder.blocks
+            : this.arenaMode
+              ? this.sumo.blocks
+              : this.builder.blocks
     this.builder.select(1)
     if (!this.adventure) this.select(1)
     if (this.play && !custom) this.ghost.start('summit')
@@ -264,9 +275,22 @@ export class Game {
         : custom
           ? { ...this.gates[0], yaw: (this.gates[0].q * Math.PI) / 2 }
           : { x: 0, y: 0, z: 0 }
-    this.reset()
+    this.player.voidFloor = -5
+    if (this.arenaMode) {
+      const opts = this._pendingArena || {}
+      this._pendingArena = null
+      this.sumo.enter(opts)
+      this.blocks = this.sumo.blocks
+      this.player.voidFloor = (this.sumo.layout?.voidY ?? -7.5) - 2
+    } else {
+      this.reset()
+    }
     if (this.creative) this.player.pitch = 0.44
-    $('mode').textContent = custom ? 'My course' : mode
+    $('mode').textContent = this.arenaMode
+      ? 'PVP ' + this.sumo.format.toUpperCase()
+      : custom
+        ? 'My course'
+        : mode
     $('coach').hidden = !this.training
     $('clock').hidden = !this.play
     $('hotbar').hidden = !this.creative
@@ -279,6 +303,12 @@ export class Game {
     if (this.adventure) this.message('Wave 1 · E to collect gear')
   }
   reset() {
+    if (this.arenaMode) {
+      this.sumo.enter({ resetMatch: false })
+      this.blocks = this.sumo.blocks
+      this.player.voidFloor = (this.sumo.layout?.voidY ?? -7.5) - 2
+      return
+    }
     this.input?.clear()
     if (this.adventure) {
       this.combat.select(this.combat.slot)
@@ -381,6 +411,7 @@ export class Game {
     audio.movement(e, b)
     if (this.adventure) this.combat.movement(e)
     if (e === 'fail') {
+      if (this.arenaMode) return
       if (this.adventure) {
         this.combat.hurt(20, { x: 0, z: 0 })
         if (this.done) return
@@ -477,9 +508,18 @@ export class Game {
       if (dt <= 0) return
     }
     if (this.adventure) this.combat.vaultTarget()
-    p.step(dt, this.blocks)
+    if (!this.arenaMode || (this.sumo.localAlive && this.sumo.state !== 'countdown')) {
+      p.step(dt, this.blocks)
+    } else if (this.arenaMode && !this.sumo.localAlive) {
+      // Eliminated spectator hover while remaining 1v1v1 fighters finish the round
+      p.vx *= 0.85
+      p.vz *= 0.85
+      p.vy = 0
+      p.y += (5.2 - p.y) * Math.min(1, dt * 4)
+    }
     this.stepPunch(dt)
     if (this.adventure) this.combat.step(dt)
+    if (this.arenaMode) this.sumo.step(dt)
     if (this.mode === 'Hub') {
       this.rooftop.step(dt, p)
       for (const [name, x] of portals)
@@ -495,6 +535,13 @@ export class Game {
             p.z = -8.3
             p.vx = p.vz = 0
             this.menu('wardrobe')
+            break
+          }
+          if (name === 'Arena') {
+            this.checkpoint = { x: 0, y: 0, z: 2 }
+            p.z = -8.3
+            p.vx = p.vz = 0
+            this.menu('arena')
             break
           }
           this.switch(name)
@@ -641,6 +688,11 @@ export class Game {
       -Math.sin(p.pitch),
       -Math.cos(p.yaw) * cp,
     ).normalize()
+
+    // 0. Sumo PVP Arena fighters (AI bots & live multiplayer rivals)
+    if (this.arenaMode) {
+      if (this.sumo.hitTarget(move, origin, dir)) return 'arena'
+    }
 
     // 1. Colosseum enemies when unarmed in Adventure
     if (this.adventure && this.combat.enemies.length) {
@@ -859,6 +911,7 @@ export class Game {
     $('dashLabel').textContent =
       maxC > 1 ? 'DASH ×' + p.dashCharges : 'DASH'
     if (this.mode === 'Hub') this.rooftop.hud(p)
+    if (this.arenaMode) this.sumo.hud()
     if (this.adventure && !this.manualControls)
       this.controls.hidden = !this.combat.delay
     if (this.adventure) this.combat.hud()

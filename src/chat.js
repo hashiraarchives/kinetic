@@ -21,6 +21,9 @@ const COMMANDS = [
   '/leaderboard',
   '/lb',
   '/creative',
+  '/sumo',
+  '/duel',
+  '/arena',
   '/hub',
   '/lobby',
   '/colosseum',
@@ -36,6 +39,10 @@ const COMMANDS = [
 const WARP_TARGETS = [
   'hub',
   'creative',
+  'sumo',
+  'arena',
+  '1v1',
+  '1v1v1',
   'colosseum',
   'adventure',
   'training',
@@ -360,6 +367,8 @@ export class ChatSystem {
     if (key === 'warp') return this.handleWarp(args)
     if (['hub', 'lobby', 'l'].includes(key)) return this.handleWarp(['hub'])
     if (key === 'creative') return this.handleWarp(['creative'])
+    if (key === 'sumo' || key === 'duel' || key === 'arena')
+      return this.handleWarp([args[0] === '1v1v1' ? '1v1v1' : '1v1'])
     if (key === 'colosseum' || key === 'adventure')
       return this.handleWarp(['colosseum'])
     if (key === 'training') return this.handleWarp(['training'])
@@ -495,6 +504,18 @@ export class ChatSystem {
     } else if (dest === 'creative') {
       this.game.switch('Creative')
       this.push('', 'Warped to Creative Server. Use /house create [name] to open a joinable House!', 'housing')
+    } else if (['sumo', 'arena', 'pvp', '1v1', '1v1v1'].includes(dest)) {
+      const fmt = dest === '1v1v1' || sub === '1v1v1' ? '1v1v1' : '1v1'
+      this.game.startArena({ format: fmt, templateIdx: -1, tntRun: true })
+      this.push(
+        '',
+        'Warped to ' +
+          fmt.toUpperCase() +
+          ' Sumo Parkour Arena (' +
+          (this.game.sumo.layout?.name || 'Random') +
+          ' · TNT Run)!',
+        'sys',
+      )
     } else if (dest === 'colosseum' || dest === 'adventure') {
       this.game.switch('Adventure')
       this.push('', 'Warped to the Colosseum Arena.', 'sys')
@@ -822,6 +843,14 @@ export class ChatSystem {
         lesson: this.game.lesson || 0,
         custom: !!this.game.custom,
         houseCode,
+        arena: this.game.arenaMode
+          ? {
+              format: this.game.sumo.format,
+              seed: this.game.sumo.seed,
+              templateIdx: this.game.sumo.layout?.templateIdx ?? -1,
+              tntRun: this.game.sumo.tntRun,
+            }
+          : null,
       })
       this.push(
         '',
@@ -922,6 +951,9 @@ export class ChatSystem {
       audio.chime('start')
       if (m.houseCode) {
         this.game.housing?.visit(m.houseCode, !!m.custom)
+      } else if (m.mode === 'Arena' && m.arena) {
+        if (m.room && net.room !== m.room) net.connect(m.room)
+        this.game.startArena(m.arena)
       } else {
         if (m.room && net.room !== m.room) net.connect(m.room)
         this.game.switch(m.mode || 'Hub', m.lesson || 0, !!m.custom)
@@ -1162,11 +1194,8 @@ export function socialPanel({ el, btn, grid, game, menu, resume, panel }) {
     net.pvp,
   )
   btn(
-    'Enter Colosseum',
-    () => {
-      game.switch('Adventure')
-      resume()
-    },
+    '⚔️ Sumo PVP Arenas',
+    () => menu('arena'),
     row2,
   )
 

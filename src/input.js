@@ -155,6 +155,7 @@ export function bind(canvas, game) {
     if (k === 'KeyZ' && game.mode === 'Creative') game.undoRedo(false)
     if (k === 'KeyY' && game.mode === 'Creative') game.undoRedo(true)
     if ((k === 'KeyQ' || k === 'KeyF') && game.adventure) game.combat.parry()
+    if ((k === 'KeyQ' || k === 'KeyF') && game.arenaMode) game.sumo.parry()
     if (/^Digit[1-9]$/.test(k)) game.select(+k.slice(-1))
     if (k === 'Digit0' && game.mode === 'Creative') game.select(10)
     if (k === 'Minus' && game.mode === 'Creative') game.select(11)

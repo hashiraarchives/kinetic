@@ -261,6 +261,13 @@ export class AudioService {
         glide(185, 48, 0.115, 0.22, 'triangle')
         this.noise(1420, 0.055, 0.28)
         break
+      case 'tileTick':
+        glide(780, 520, 0.045, 0.06, 'sine')
+        break
+      case 'tileDrop':
+        glide(210, 62, 0.13, 0.12, 'triangle')
+        this.noise(680, 0.09, 0.16)
+        break
       case 'boss':
         glide(110, 108, 1.35, 0.18, 'sawtooth')
         glide(164.8, 162, 1.35, 0.12, 'triangle', 0.06)

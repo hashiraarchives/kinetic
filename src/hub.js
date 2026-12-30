@@ -11,6 +11,7 @@ import {
   orange,
 } from './world.js'
 export const portals = [
+  ['Arena', -14.3, 0xffd24d],
   ['Wardrobe', -9.55, 0xffb869],
   ['Training', -4.8, 0x3aecd0],
   ['Play', 0, 0xff7632],
@@ -78,6 +79,16 @@ for (const [name, x, color] of portals) {
         [165, 235],
       ])
         c.lineTo(x, y)
+      c.fill()
+    } else if (name === 'Arena') {
+      c.strokeStyle = 'white'
+      c.lineWidth = 16
+      c.arc(256, 256, 84, 0, Math.PI * 2)
+      c.stroke()
+      c.beginPath()
+      c.fillStyle = 'white'
+      c.arc(224, 256, 22, 0, Math.PI * 2)
+      c.arc(288, 256, 22, 0, Math.PI * 2)
       c.fill()
     } else if (name === 'Adventure') {
       c.strokeStyle = 'white'

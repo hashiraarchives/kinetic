@@ -15,6 +15,7 @@ import { settings, settingsPanel } from './settings.js'
 import { socialPanel } from './chat.js'
 import { net, decodeRoomHash, decodeHouseHash } from './netService.js'
 import { remoteRoot, updateRemoteAvatars } from './remoteAvatars.js'
+import { arenaPanel, arenaRoot } from './sumoArena.js'
 
 const art = [
   'M12 23V12a2 2 0 0 1 4 0v8V7a2 2 0 0 1 4 0v12V6a2 2 0 0 1 4 0v14V9a2 2 0 0 1 4 0v13l2-4q4-3 4 1l-5 12-5 4H14L6 23q-2-6 3-3Z',
@@ -86,6 +87,14 @@ function controls() {
       ['6', 'Skyblade · 3× jump'],
       ['RMB', 'Fan / throw / slam'],
       ['C', 'Roll / tuck'],
+    )
+  else if (game.arenaMode)
+    rows.push(
+      ['LMB', 'Boxing combo'],
+      ['Q / F', 'Buckler parry'],
+      ['E', 'Wall-run / vault'],
+      ['A×2 D×2', 'Side dash'],
+      ['R', 'New random arena'],
     )
   else if (building)
     rows.push(
@@ -198,6 +207,8 @@ function menu(page, msg = '') {
       library: 'Saved courses',
       settings: 'Settings',
       social: 'Social · Multiplayer',
+      arena: 'PVP Arenas · Sumo',
+      arena_end: 'Match Complete',
       welcome: 'Welcome to Kinetic',
       shared: 'Shared course loaded',
     }[page],
@@ -207,6 +218,8 @@ function menu(page, msg = '') {
     return settingsPanel({ el, btn, grid, game, sun, r, menu, resume, panel })
   if (page === 'social')
     return socialPanel({ el, btn, grid, game, menu, resume, panel })
+  if (page === 'arena' || page === 'arena_end')
+    return arenaPanel({ el, btn, grid, game, page, menu, resume, panel })
   if (page === 'welcome') {
     el(
       'p',
@@ -220,6 +233,7 @@ function menu(page, msg = '') {
     const g = grid()
     btn('Training drills', () => dismiss(() => go('Training', 0)), g)
     btn('Play Summit', () => dismiss(() => go('Play')), g)
+    btn('PVP Sumo Arenas', () => dismiss(() => menu('arena')), g)
     btn('Colosseum combat', () => dismiss(() => go('Adventure')), g)
     btn('Creative builder', () => dismiss(() => go('Creative')), g)
     const g2 = grid()
@@ -305,6 +319,7 @@ function menu(page, msg = '') {
     btn('Training', () => menu('lessons'))
     btn('Play', () => menu('courses'))
     btn('Creative sandbox', () => go('Creative'))
+    btn('⚔️ PVP Arenas · 1v1 & 1v1v1 Sumo', () => menu('arena'))
     btn('Adventure · Monsters & loot', () => go('Adventure'))
     btn('Wardrobe', () => menu('wardrobe'))
     btn('Player profile', () => menu('profile'))
@@ -398,6 +413,23 @@ function menu(page, msg = '') {
         'Hold LMB for bow draw or chain LMB melee combos (3-hit Gladius, 2-hit Spear). Press Q or F for Buckler Parry to deflect attacks & unlock Riposte crits. RMB fires fan / throws spear / blinks.',
       )
     if (game.training) btn('Select lesson', () => menu('lessons'))
+    if (game.arenaMode) {
+      const aRow = grid()
+      btn(
+        '🎲 New Random Arena',
+        () => {
+          game.startArena({
+            format: game.sumo.format,
+            templateIdx: -1,
+            tntRun: game.sumo.tntRun,
+          })
+          resume()
+        },
+        aRow,
+        true,
+      )
+      btn('Arena Settings (1v1 / 1v1v1)', () => menu('arena'), aRow)
+    }
     if (game.play) btn('Restart course', () => go('Play', 0, game.custom))
     if (game.creative) {
       el(
@@ -618,7 +650,7 @@ function frame(now) {
       elapsed += dt
       portrait.armor = game.player.armor
       portrait.expr = game.player.expr
-      const groups = [hub, park, school, arena, game.builder.root, game.ghost.mesh.root, remoteRoot],
+      const groups = [hub, park, school, arena, arenaRoot, game.builder.root, game.ghost.mesh.root, remoteRoot],
         before = groups.map((g) => g.visible)
       groups.forEach((g) => (g.visible = false))
       portrait(elapsed)

@@ -26,6 +26,7 @@ export const make = (name) => ({
     wave: 0,
     seconds: 0,
     kills: 0,
+    arenaWins: 0,
   },
   courses: [],
 })

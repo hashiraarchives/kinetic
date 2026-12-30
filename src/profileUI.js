@@ -268,6 +268,7 @@ export function profilePanel({
       ['Highest wave', stats.wave],
       ['Longest hunt', stats.seconds + ' s'],
       ['Most kills', stats.kills],
+      ['PVP Arena wins', stats.arenaWins || 0],
     ]) {
       el('span', label, list)
       el('strong', value, list)
