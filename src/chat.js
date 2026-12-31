@@ -30,6 +30,7 @@ const COMMANDS = [
   '/training',
   '/proving',
   '/summit',
+  '/levels',
   '/room',
   '/pvp',
   '/who',
@@ -377,6 +378,11 @@ export class ChatSystem {
     if (key === 'training') return this.handleWarp(['training'])
     if (key === 'proving') return this.handleWarp(['proving'])
     if (key === 'summit') return this.handleWarp(['summit'])
+    if (key === 'levels' || key === 'play') {
+      if (args[0]) return this.handleWarp(['play', args[0]])
+      this.game.menu?.('courses')
+      return true
+    }
 
     // Hypixel Housing: /house, /housing, /visit, /join
     if (key === 'visit' || key === 'join')
@@ -539,8 +545,17 @@ export class ChatSystem {
       this.game.switch('Training', 6)
       this.push('', 'Warped to Training Proving Grounds.', 'sys')
     } else if (dest === 'summit' || dest === 'play') {
-      this.game.switch('Play', 0, false)
-      this.push('', 'Warped to Play · Summit.', 'sys')
+      const lvl = Math.max(1, Math.min(6, Number(sub) || 1)) - 1
+      this.game.switch('Play', lvl, false)
+      this.push(
+        '',
+        'Warped to Play · ' +
+          this.game.campaign.def.num +
+          ' ' +
+          this.game.campaign.def.name +
+          '.',
+        'sys',
+      )
     } else {
       this.push('', 'Unknown warp "' + dest + '". Try /warp creative, hub, colosseum, training, proving, summit.', 'err')
       return true

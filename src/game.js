@@ -16,6 +16,13 @@ import { socialPanel } from './chat.js'
 import { net, decodeRoomHash, decodeHouseHash } from './netService.js'
 import { remoteRoot, updateRemoteAvatars } from './remoteAvatars.js'
 import { arenaPanel, arenaRoot } from './sumoArena.js'
+import {
+  playRoot,
+  PLAY_LEVELS,
+  HUB_BONUSES,
+  MEDAL_INFO,
+  campaignSummary,
+} from './playLevels.js'
 
 const art = [
   'M12 23V12a2 2 0 0 1 4 0v8V7a2 2 0 0 1 4 0v12V6a2 2 0 0 1 4 0v14V9a2 2 0 0 1 4 0v13l2-4q4-3 4 1l-5 12-5 4H14L6 23q-2-6 3-3Z',
@@ -200,8 +207,8 @@ function menu(page, msg = '') {
       defeat: 'Hunt ended',
       modes: 'Choose mode',
       lessons: 'Training',
-      courses: 'Play course',
-      finish: 'Course complete',
+      courses: 'Play Campaign · 6 Levels',
+      finish: game.custom ? 'Course complete' : 'Level complete!',
       help: 'Movement guide',
       replace: 'Replace course?',
       library: 'Saved courses',
@@ -232,7 +239,7 @@ function menu(page, msg = '') {
     btn('Enter Central Hub', () => dismiss(() => resume()), panel, true)
     const g = grid()
     btn('Training drills', () => dismiss(() => go('Training', 0)), g)
-    btn('Play Summit', () => dismiss(() => go('Play')), g)
+    btn('Play Campaign (6 Levels)', () => dismiss(() => menu('courses')), g)
     btn('PVP Sumo Arenas', () => dismiss(() => menu('arena')), g)
     btn('Colosseum combat', () => dismiss(() => go('Adventure')), g)
     btn('Creative builder', () => dismiss(() => go('Creative')), g)
@@ -297,27 +304,175 @@ function menu(page, msg = '') {
     return
   }
   const builder = game.builder
+  const visitHubTrophies = () => {
+    game.switch('Hub')
+    game.player.spawn({ x: -6.2, y: 0, z: 4.4, yaw: 0.52 })
+    resume()
+  }
   if (page === 'finish') {
     const dStr = game.ghost.formatDelta(game.lastDelta)
-    el(
-      'p',
-      'Time ' +
-        game.time.toFixed(2) +
+    if (game.custom || !game.campaign.lastSummary) {
+      el(
+        'p',
+        'Time ' +
+          game.time.toFixed(2) +
+          ' s' +
+          (dStr ? ' (' + dStr + ' vs PB)' : '') +
+          ' · Personal best ' +
+          game.best.toFixed(2) +
+          ' s',
+      )
+      btn('Run again', () => go('Play', 0, game.custom), panel, true)
+      btn('Choose course', () => menu('courses'))
+      btn('Central Hub', () => go('Hub'))
+      return
+    }
+    const s = game.campaign.lastSummary
+    const mInfo = MEDAL_INFO[s.medal] || MEDAL_INFO.bronze
+    const hero = el('div', '')
+    hero.className = 'finishHero ' + s.medal
+    const titleEl = el(
+      'div',
+      mInfo.icon +
+        ' ' +
+        mInfo.label +
+        ' Medal' +
+        (s.isFirstClear ? ' · FIRST CLEAR!' : s.isNewBest ? ' · NEW PB!' : ''),
+      hero,
+    )
+    titleEl.className = 'finishMedal'
+    titleEl.style.color = mInfo.color
+    const timeEl = el(
+      'div',
+      s.def.num +
+        ' ' +
+        s.def.name +
+        '  ·  ' +
+        s.time.toFixed(2) +
         ' s' +
         (dStr ? ' (' + dStr + ' vs PB)' : '') +
-        ' · Personal best ' +
+        '  ·  PB ' +
         game.best.toFixed(2) +
         ' s',
+      hero,
     )
-    btn('Run again', () => go('Play', 0, game.custom), panel, true)
-    btn('Choose course', () => menu('courses'))
-    btn('Central Hub', () => go('Hub'))
+    timeEl.className = 'finishTime'
+    const paceLine = s.nextTarget
+      ? '🎯 Next medal: ' +
+        s.nextTarget.icon +
+        ' ' +
+        s.nextTarget.label +
+        ' ≤ ' +
+        s.nextTarget.time.toFixed(2) +
+        's (' +
+        Math.max(0.01, s.time - s.nextTarget.time).toFixed(2) +
+        's faster!)'
+      : '✦ Maximum Kinetic Ace medal achieved on this course!'
+    const paceEl = el('div', paceLine, hero)
+    paceEl.className = 'finishSub'
+    const starText =
+      '⭐ Stars: ' +
+      '★'.repeat(s.totalStarsLevel) +
+      '☆'.repeat(3 - s.totalStarsLevel) +
+      ' (' +
+      s.totalStarsLevel +
+      '/3 saved' +
+      (s.starsThisRun ? ', +' + s.starsThisRun + ' this run' : '') +
+      ')' +
+      (s.flawless ? '  ·  ✨ FLAWLESS (+15)' : '')
+    const starEl = el('div', starText, hero)
+    starEl.className = 'finishSub'
+    const parts = [
+      s.cpEssence ? 'Checkpoints +' + s.cpEssence : '',
+      s.starEssence ? 'Stars +' + s.starEssence : '',
+      'Clear +' + s.clearBonus,
+      s.medalBonus ? 'Medal Upgrade +' + s.medalBonus : '',
+      s.flawlessBonus ? 'Flawless +' + s.flawlessBonus : '',
+      s.magnetApplied ? '✨ Magnet +25%' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    const essEl = el(
+      'div',
+      '💎 +' + s.totalEssence + ' Essence earned  (' + parts + ')',
+      hero,
+    )
+    essEl.className = 'finishSub'
+
+    const banner = el('div', '')
+    if (s.newlyUnlocked.length) {
+      banner.className = 'unlockBanner new'
+      const unlocked = s.newlyUnlocked[0]
+      el('strong', '🎉 NEW HUB BONUS UNLOCKED: ' + unlocked.icon + ' ' + unlocked.name + '!', banner)
+      el('div', unlocked.desc + ' — Now live in your Hub Plaza!', banner)
+    } else if (s.afterSum.nextBonus) {
+      banner.className = 'unlockBanner'
+      const nb = s.afterSum.nextBonus
+      const left = nb.stars - s.afterSum.totalStars
+      el(
+        'strong',
+        'Hub Bonus Progress · ' +
+          s.afterSum.totalStars +
+          ' / ' +
+          nb.stars +
+          ' ★ toward ' +
+          nb.icon +
+          ' ' +
+          nb.name,
+        banner,
+      )
+      el(
+        'div',
+        'Collect ' +
+          left +
+          ' more Star Shard' +
+          (left === 1 ? '' : 's') +
+          ' in Play levels to unlock: ' +
+          nb.desc,
+        banner,
+      )
+    } else {
+      banner.className = 'unlockBanner new'
+      el('strong', '👑 ALL 4 HUB CHAMPION BONUSES ACTIVE!', banner)
+      el(
+        'div',
+        'Your 3D Hub Trophy Monument & wearable Champion Crown showcase your mastery (' +
+          s.afterSum.totalStars +
+          '/' +
+          s.afterSum.maxStars +
+          ' ★).',
+        banner,
+      )
+    }
+
+    const hasNext = game.playLevel < PLAY_LEVELS.length - 1
+    if (hasNext) {
+      const nextDef = PLAY_LEVELS[game.playLevel + 1]
+      btn(
+        'Next Level: ' + nextDef.num + ' ' + nextDef.name + ' →',
+        () => go('Play', game.playLevel + 1, false),
+        panel,
+        true,
+      )
+    } else {
+      btn(
+        'Replay ' + s.def.name + ' for Faster Medal',
+        () => go('Play', game.playLevel, false),
+        panel,
+        true,
+      )
+    }
+    const row = grid()
+    if (hasNext)
+      btn('Retry (Faster Medal)', () => go('Play', game.playLevel, false), row)
+    btn('All Levels & Hub Bonuses', () => menu('courses'), row)
+    btn('🏆 Visit Hub Trophies', visitHubTrophies, hasNext ? panel : row)
     return
   }
   if (page === 'modes') {
     btn('Central Hub', () => go('Hub'), panel, true)
     btn('Training', () => menu('lessons'))
-    btn('Play', () => menu('courses'))
+    btn('Play · 6-Level Campaign', () => menu('courses'))
     btn('Creative sandbox', () => go('Creative'))
     btn('⚔️ PVP Arenas · 1v1 & 1v1v1 Sumo', () => menu('arena'))
     btn('Adventure · Monsters & loot', () => go('Adventure'))
@@ -326,17 +481,79 @@ function menu(page, msg = '') {
     if (game.mode === 'Hub') btn('Armory · Forge', () => menu('forge'))
     if (game.mode === 'Hub') btn('Hub events · Skyline', () => menu('events'))
   } else if (page === 'courses') {
-    btn('Summit · Five checkpoints', () => go('Play'), panel, true)
-    if (builder.gates.length === 2)
-      btn('My course · ' + builder.pieces.length + ' pieces', () =>
-        go('Play', 0, true),
-      )
-    else
+    const sum = campaignSummary(profiles.current)
+    const banner = el('div', '')
+    banner.className = 'campBanner'
+    const statsRow = el('div', '', banner)
+    statsRow.className = 'campStats'
+    el('span', '⭐ ' + sum.totalStars + ' / ' + sum.maxStars + ' Stars', statsRow)
+    el(
+      'span',
+      sum.cleared + '/' + sum.totalLevels + ' Cleared · ' + sum.golds + ' Gold+',
+      statsRow,
+    )
+    const perks = el('div', '', banner)
+    perks.className = 'perkGrid'
+    for (const b of HUB_BONUSES) {
+      const unlocked = sum.totalStars >= b.stars
+      const chip = el('div', '', perks)
+      chip.className = 'perkChip' + (unlocked ? ' on' : '')
       el(
-        'p',
-        'Place a start and finish gate in Creative to run your custom course.',
+        'strong',
+        b.icon + ' ' + b.name + (unlocked ? ' ✓' : ' · ' + b.stars + '★'),
+        chip,
       )
-    btn('Open Creative', () => go('Creative'))
+      el('span', b.desc, chip)
+    }
+
+    const list = el('div', '')
+    list.className = 'levelList'
+    PLAY_LEVELS.forEach((def, idx) => {
+      const rec = sum.campaign.levels[def.id]
+      const card = el('button', '', list)
+      card.type = 'button'
+      card.className = 'levelCard'
+      card.onclick = () => go('Play', idx, false)
+      const top = el('div', '', card)
+      top.className = 'lvlTop'
+      const title = el('span', def.num + '  ' + def.name + '  ' + def.diff, top)
+      title.className = 'lvlTitle'
+      const pill = el(
+        'span',
+        rec?.medal
+          ? MEDAL_INFO[rec.medal].icon + ' ' + MEDAL_INFO[rec.medal].label
+          : 'NEW',
+        top,
+      )
+      pill.className = 'medalPill ' + (rec?.medal || '')
+      const tag = el('div', def.tag, card)
+      tag.className = 'lvlTag'
+      const foot = el('div', '', card)
+      foot.className = 'lvlFoot'
+      const starCount = rec ? rec.stars.filter(Boolean).length : 0
+      el(
+        'span',
+        '⭐ ' +
+          '★'.repeat(starCount) +
+          '☆'.repeat(3 - starCount) +
+          (rec?.flawless ? '  ✨' : ''),
+        foot,
+      )
+      el(
+        'span',
+        rec?.best
+          ? 'PB ' + rec.best.toFixed(2) + 's · Ace ≤ ' + def.par.ace.toFixed(1) + 's'
+          : 'Gold ≤ ' + def.par.gold.toFixed(1) + 's · +' + def.clearBonus + ' Essence',
+        foot,
+      )
+    })
+
+    const extra = grid()
+    if (builder.gates.length === 2)
+      btn('My course (' + builder.pieces.length + ' pcs)', () => go('Play', 0, true), extra)
+    else btn('Open Creative', () => go('Creative'), extra)
+    btn('🏆 Hub Trophy Plaza', visitHubTrophies, extra)
+    if (builder.gates.length === 2) btn('Open Creative', () => go('Creative'))
     btn('All modes', () => menu('modes'))
   } else if (page === 'lessons') {
     let medals = 0
@@ -467,7 +684,11 @@ function menu(page, msg = '') {
       }
       btn('Arena Settings (Bots / Players)', () => menu('arena'), aRow)
     }
-    if (game.play) btn('Restart course', () => go('Play', 0, game.custom))
+    if (game.play) {
+      const pRow = grid()
+      btn('Restart Level', () => go('Play', game.playLevel || 0, game.custom), pRow, true)
+      btn('All Levels & Bonuses', () => menu('courses'), pRow)
+    }
     if (game.creative) {
       el(
         'p',
@@ -687,7 +908,8 @@ function frame(now) {
       elapsed += dt
       portrait.armor = game.player.armor
       portrait.expr = game.player.expr
-      const groups = [hub, park, school, arena, arenaRoot, game.builder.root, game.ghost.mesh.root, remoteRoot],
+      portrait.crown = !!game.player.crown
+      const groups = [hub, park, playRoot, school, arena, arenaRoot, game.builder.root, game.ghost.mesh.root, remoteRoot],
         before = groups.map((g) => g.visible)
       groups.forEach((g) => (g.visible = false))
       portrait(elapsed)

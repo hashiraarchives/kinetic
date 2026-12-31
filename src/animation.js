@@ -452,7 +452,12 @@ export function portrait(time) {
   sun.position.set(-9, 18, 12)
   sun.target.position.set(0, 0, 2)
   accessories(
-    { speed: 0, armor: portrait.armor, expr: portrait.expr || 'neutral' },
+    {
+      speed: 0,
+      armor: portrait.armor,
+      expr: portrait.expr || 'neutral',
+      crown: !!portrait.crown,
+    },
     time,
     false,
   )

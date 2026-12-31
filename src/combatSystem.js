@@ -1357,7 +1357,8 @@ export class CombatSystem {
       const reward = e.boss
         ? 40
         : (e.tier.advanced ? 7 : 3) + (e.type === 'Golem' ? 4 : 0)
-      profiles.addEssence(reward)
+      if (this.game?.campaign) this.game.campaign.rewardEssence(reward)
+      else profiles.addEssence(reward)
       const rank = e.boss
         ? 5
         : min(

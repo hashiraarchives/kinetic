@@ -12,6 +12,11 @@ import {
 } from './hubEvents.js'
 import { profiles } from './profileService.js'
 import { audio } from './audioService.js'
+import {
+  trophyPedestal,
+  campaignSummary,
+  refreshHubTrophies,
+} from './playLevels.js'
 const form = new T.SphereGeometry(1, 12, 9),
   band = new T.TorusGeometry(0.3, 0.021, 6, 20),
   spark = new T.OctahedronGeometry(0.063)
@@ -44,6 +49,7 @@ export class HubActivities {
       profiles.update({})
     }
     this.arrange()
+    refreshHubTrophies(true)
     this.time = this.chime = 0
     this.near = ''
   }
@@ -62,6 +68,10 @@ export class HubActivities {
     }
     if (this.near === 'Forge') {
       this.game.menu('forge')
+      return true
+    }
+    if (this.near === 'Trophies') {
+      this.game.menu('courses')
       return true
     }
     if (this.near === 'Pedestal') {
@@ -84,11 +94,13 @@ export class HubActivities {
     this.near =
       distance(p, [pedestal.x, 0, pedestal.z]) < 2.4
         ? 'Pedestal'
-        : distance(p, [-19, 0, 1]) < 3
-          ? 'Wardrobe'
-          : distance(p, [19, 0, 1]) < 3
-            ? 'Forge'
-            : ''
+        : distance(p, [trophyPedestal.x, 0, trophyPedestal.z]) < 3.6
+          ? 'Trophies'
+          : distance(p, [-19, 0, 1]) < 3
+            ? 'Wardrobe'
+            : distance(p, [19, 0, 1]) < 3
+              ? 'Forge'
+              : ''
     const h = profiles.current.hunt
     for (const id of h.ids) {
       const pos = anchors[id]
@@ -96,6 +108,12 @@ export class HubActivities {
       const d = distance(p, pos)
       if (d < 0.98) {
         const got = gather(profiles, id, anchors.length)
+        const sum = campaignSummary(profiles.current)
+        const magnetExtra = sum.hasMagnet
+          ? Math.max(1, Math.round(got.reward * 0.25))
+          : 0
+        if (magnetExtra) profiles.addEssence(magnetExtra)
+        const totalGot = got.reward + magnetExtra
         this.arrange()
         audio.chime(got.complete ? 'record' : 'egg')
         this.game.message(
@@ -104,8 +122,9 @@ export class HubActivities {
             '/15 · Lifetime Total: ' +
             h.total +
             ' · +' +
-            got.reward +
+            totalGot +
             ' Essence' +
+            (magnetExtra ? ' (✨ Magnet)' : '') +
             (got.unlock
               ? ' · ' + got.unlock.title + ' unlocked'
               : got.complete
@@ -216,9 +235,16 @@ export class HubActivities {
         : Math.max(23, Math.min(87, (1 - aim.y) * 50)) + '%'
     }
     if (this.near) {
+      const sum = campaignSummary(profiles.current)
       $('cue').hidden = false
       $('cue').textContent = {
         Pedestal: 'E · Refresh eggs  /  +' + h.found + ' Essence',
+        Trophies:
+          'E · Play Trophies & Hub Bonuses (' +
+          sum.totalStars +
+          '/' +
+          sum.maxStars +
+          ' ★)',
         Wardrobe: 'E · Wardrobe',
         Forge: 'E · Armory and Forge',
       }[this.near]

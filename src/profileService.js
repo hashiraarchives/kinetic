@@ -27,6 +27,7 @@ export const make = (name) => ({
     seconds: 0,
     kills: 0,
     arenaWins: 0,
+    campaign: { levels: {}, runs: 0 },
   },
   courses: [],
 })
@@ -78,9 +79,36 @@ export function checked(data, name) {
     )
       profile.outfit[key] = val
   }
-  for (const k of Object.keys(profile.stats))
+  for (const k of Object.keys(profile.stats)) {
+    if (k === 'campaign') continue
     if (Number.isFinite(data.stats?.[k]) && data.stats[k] >= 0)
       profile.stats[k] = data.stats[k]
+  }
+  const rawCamp = data.stats?.campaign
+  if (rawCamp && typeof rawCamp === 'object') {
+    const clean = { levels: {}, runs: 0 }
+    if (Number.isInteger(rawCamp.runs) && rawCamp.runs >= 0)
+      clean.runs = rawCamp.runs
+    if (rawCamp.levels && typeof rawCamp.levels === 'object') {
+      for (const [id, e] of Object.entries(rawCamp.levels)) {
+        if (!/^[a-z0-9_]{2,24}$/.test(id) || !e || typeof e !== 'object') continue
+        const medal = ['', 'bronze', 'silver', 'gold', 'ace'].includes(e.medal)
+          ? e.medal
+          : ''
+        const stars =
+          Array.isArray(e.stars) && e.stars.length === 3
+            ? e.stars.map(Boolean)
+            : [false, false, false]
+        clean.levels[id] = {
+          best: Number.isFinite(e.best) && e.best > 0 ? +e.best.toFixed(2) : 0,
+          medal,
+          stars,
+          flawless: Boolean(e.flawless),
+        }
+      }
+    }
+    profile.stats.campaign = clean
+  }
   if (!Array.isArray(data.courses) || data.courses.length > 20)
     throw Error('Invalid course collection')
   profile.courses = data.courses.map((c) => {

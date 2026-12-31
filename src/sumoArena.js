@@ -1608,7 +1608,8 @@ export class SumoArenaSystem {
             ? 40
             : 25
           : 10
-        profiles.addEssence(reward)
+        if (this.game?.campaign) this.game.campaign.rewardEssence(reward)
+        else profiles.addEssence(reward)
         if (won) {
           profiles.update({
             arenaWins: (profiles.current.stats.arenaWins || 0) + 1,

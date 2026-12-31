@@ -165,6 +165,11 @@ test('1v1 & 1v1v1 Sumo Arenas: TNT tile decay, Boxing knockback, Buckler parry, 
   bot.z = -1.6
   bot.vx = bot.vy = bot.vz = 0
   bot.kb = 0
+  bot.guardTime = 0
+  bot.dashCool = 2
+  bot.parryCool = 2
+  bot.invuln = 0
+  bot.hitstun = 0.4
   g.player.x = 0
   g.player.y = 0
   g.player.z = 0

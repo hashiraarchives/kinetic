@@ -60,6 +60,7 @@ export class Player {
   baseFov = 80
   maxDashCharges = 1
   extraJumps = 0
+  speedMult = 1
   constructor(events) {
     this.event = events
     this.spawn({ x: 0, y: 0, z: 0 })
@@ -631,7 +632,10 @@ export class Player {
             ? 8.35
             : 4.65
     let scale =
-        (rate * (this.surge > 0 ? 1.38 : 1) * (1 - this.weight * 0.036)) /
+        (rate *
+          (this.surge > 0 ? 1.38 : 1) *
+          (this.speedMult || 1) *
+          (1 - this.weight * 0.036)) /
         max(1, hypot(fw, side)),
       dx = (side * cos(this.yaw) - fw * sin(this.yaw)) * scale,
       dz = (-fw * cos(this.yaw) - side * sin(this.yaw)) * scale

@@ -1,6 +1,7 @@
 import { profiles } from './profileService.js'
 import { cloud } from './cloudService.js'
 import { EXPRESSIONS } from './avatarRenderer.js'
+import { campaignSummary } from './playLevels.js'
 
 let authTab = 'signin' // 'signin' | 'signup' | 'local'
 let lbCategory = 'score' // 'score' | 'wave' | 'summit' | 'skyline' | 'eggs'
@@ -220,6 +221,17 @@ export function profilePanel({
         (game.player.expr || 'neutral') === id,
       )
     }
+    const campSum = campaignSummary(profiles.current)
+    el(
+      'p',
+      campSum.hasCrown
+        ? '👑 Champion Crown & Aura equipped! (14★ Play Campaign reward)'
+        : 'Collect ' +
+            (14 - campSum.totalStars) +
+            ' more Play Star Shards (' +
+            campSum.totalStars +
+            '/14 ★) to unlock the wearable 3D Champion Crown!',
+    )
     el(
       'p',
       profiles.isCloud()
@@ -259,7 +271,10 @@ export function profilePanel({
     el('p', name + '   /   ' + courses.length + ' courses')
     const list = el('div', '')
     list.className = 'records'
+    const campSum = campaignSummary(profiles.current)
     for (const [label, value] of [
+      ['Play Stars', campSum.totalStars + ' / ' + campSum.maxStars + ' ★'],
+      ['Play Campaign', campSum.cleared + ' / ' + campSum.totalLevels + ' cleared (' + campSum.golds + ' Gold+)'],
       ['Summit best', stats.best ? stats.best.toFixed(2) + ' s' : '—'],
       ['Skyline best', stats.roof ? stats.roof.toFixed(2) + ' s' : '—'],
       ['Lifetime eggs', profiles.current.hunt.total],

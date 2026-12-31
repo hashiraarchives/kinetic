@@ -227,6 +227,38 @@ export function applyExpression(face, name = 'neutral') {
   }
 }
 const playerFace = buildFace(torso)
+function makeCrown(parent) {
+  const root = group(0, 1.07, -0.01, parent)
+  const gold = new T.MeshStandardMaterial({
+    color: 0xffd24d,
+    emissive: 0x704800,
+    metalness: 0.65,
+    roughness: 0.25,
+    flatShading: true,
+  })
+  const gem = new T.MeshBasicMaterial({ color: 0x62ffea })
+  const band = mesh(new T.TorusGeometry(0.142, 0.022, 6, 18), gold, 0, 0, 0, root, false)
+  band.rotation.x = Math.PI / 2
+  const spireGeo = new T.ConeGeometry(0.032, 0.11, 4)
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 - Math.PI / 2
+    mesh(spireGeo, gold, Math.cos(a) * 0.135, 0.055, Math.sin(a) * 0.135, root, false)
+  }
+  mesh(new T.OctahedronGeometry(0.028, 0), gem, 0, 0.03, -0.15, root, false)
+  const halo = mesh(
+    new T.TorusGeometry(0.24, 0.014, 6, 24),
+    new T.MeshBasicMaterial({ color: 0x72ffeb, transparent: true, opacity: 0.85 }),
+    0,
+    0.14,
+    0,
+    root,
+    false,
+  )
+  halo.rotation.x = Math.PI / 2
+  root.visible = false
+  return { root, halo }
+}
+const playerCrown = makeCrown(torso)
 for (const s of [-1, 1]) {
   const cord = tint(
     box(0.071 * s, 0.469, -0.181, 0.013, 0.198, 0.014, white, torso),
@@ -612,6 +644,11 @@ export function accessories(p, time, first) {
     cap.visible = outf.head === 'Cap' && !armor.Helmet
   }
   applyExpression(playerFace, p.expr || 'neutral')
+  playerCrown.root.visible = !!p.crown
+  if (playerCrown.root.visible) {
+    playerCrown.halo.rotation.z = time * 1.4
+    playerCrown.halo.position.y = 0.14 + Math.sin(time * 3.2) * 0.024
+  }
   arms.visible = first
   arms.position.copy(cam.position)
   arms.quaternion.copy(cam.quaternion)
@@ -899,6 +936,7 @@ export function createAvatarRig(parent) {
     rPlate(box(0, -0.35, -0.052, 0.185, 0.19, 0.259, white, shin), 'Boots')
   }
   const rFace = buildFace(rTorso)
+  const rCrown = makeCrown(rTorso)
   const rWeapons = weapons(rLimbs[1].fore, false)
   rWeapons.root.position.y = -0.334
   const rBuckler = makeBuckler(rLimbs[0].fore, false)
@@ -906,7 +944,7 @@ export function createAvatarRig(parent) {
   rBuckler.root.rotation.y = Math.PI / 2
 
   let lastSig = ''
-  function applyLook(outfit, armor = {}, expr = 'neutral') {
+  function applyLook(outfit, armor = {}, expr = 'neutral', crown = false) {
     const outf = outfit || profiles.current.outfit
     const sig = JSON.stringify([outf, armor])
     if (sig !== lastSig) {
@@ -932,6 +970,7 @@ export function createAvatarRig(parent) {
       rBeanie.visible = outf.head === 'Beanie' && !armor.Helmet
       rCap.visible = outf.head === 'Cap' && !armor.Helmet
     }
+    rCrown.root.visible = !!crown
     applyExpression(rFace, expr)
   }
 
@@ -941,6 +980,7 @@ export function createAvatarRig(parent) {
     torso: rTorso,
     limbs: rLimbs,
     face: rFace,
+    crown: rCrown,
     weapons: rWeapons,
     buckler: rBuckler,
     applyLook,

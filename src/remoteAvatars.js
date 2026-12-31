@@ -116,8 +116,12 @@ export function updateRemoteAvatars(game, dt, elapsed) {
       entry.face += df * ease
     }
 
-    const { body, hip, torso, limbs, weapons, buckler, applyLook } = entry.rig
-    applyLook(peer.outfit, peer.armor, peer.expr || 'neutral')
+    const { body, hip, torso, limbs, crown, weapons, buckler, applyLook } = entry.rig
+    applyLook(peer.outfit, peer.armor, peer.expr || 'neutral', !!peer.crown)
+    if (crown?.root.visible) {
+      crown.halo.rotation.z = elapsed * 1.4
+      crown.halo.position.y = 0.14 + sin(elapsed * 3.2) * 0.024
+    }
 
     const spd = hypot(peer.vx || 0, peer.vz || 0)
     const run = min(1, spd / 5)
@@ -229,8 +233,9 @@ export function updateRemoteAvatars(game, dt, elapsed) {
       entry.tag.style.left = (projVec.x + 1) * 50 + '%'
       entry.tag.style.top = (1 - projVec.y) * 50 + '%'
       const pvpBadge = peer.pvp ? ' ⚔️ ' + Math.round(peer.hp ?? 100) + ' HP' : ''
+      const crownPrefix = peer.crown ? '👑 ' : ''
       const titlePrefix = peer.title ? peer.title + ' · ' : ''
-      entry.nameEl.textContent = titlePrefix + (peer.name || 'Runner') + pvpBadge
+      entry.nameEl.textContent = crownPrefix + titlePrefix + (peer.name || 'Runner') + pvpBadge
       entry.nameEl.className = 'rName' + (peer.pvp ? ' pvp' : '')
       const showBubble = peer.bubble && now < peer.bubbleUntil
       entry.bubbleEl.hidden = !showBubble

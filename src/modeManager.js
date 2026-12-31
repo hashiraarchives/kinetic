@@ -27,6 +27,13 @@ import { net } from './netService.js'
 import { EXPRESSIONS } from './avatarRenderer.js'
 import { remoteHitboxes } from './remoteAvatars.js'
 import { SumoArenaSystem } from './sumoArena.js'
+import {
+  PlayCampaignSystem,
+  PLAY_LEVELS,
+  campaignSummary,
+  refreshHubTrophies,
+  animateHubTrophies,
+} from './playLevels.js'
 
 export const BOXING_COMBO = [
   {
@@ -127,6 +134,8 @@ export class Game {
     this.chat = new ChatSystem(this)
     this.housing = new HousingSystem(this)
     this.sumo = new SumoArenaSystem(this)
+    this.campaign = new PlayCampaignSystem(this)
+    this.playLevel = 0
     this.player.expr = 'neutral'
     settings.apply(this)
     this.switch('Hub')
@@ -183,6 +192,7 @@ export class Game {
           : null,
         boxing: (p.boxingStance || 0) > 0,
         expr: p.expr || 'neutral',
+        crown: !!p.crown,
         hp: this.adventure ? this.combat.hp : 100,
         pvp: !!net.pvp,
         armor: p.armor || {},
@@ -199,6 +209,24 @@ export class Game {
     this.controls.hidden = !this.controls.hidden
     this.manualControls = true
   }
+  applyHubPerks() {
+    const sum = campaignSummary(profiles.current)
+    const p = this.player
+    p.crown = sum.hasCrown
+    if (this.mode === 'Hub') {
+      p.speedMult = sum.hasStride ? 1.15 : 1
+      p.extraJumps = sum.hasSkyhop ? 1 : 0
+      p.refreshAirJumps()
+      refreshHubTrophies(true)
+    } else if (!this.adventure && !this.trainingSkyblade) {
+      p.speedMult = 1
+      p.extraJumps = 0
+      p.refreshAirJumps()
+    } else {
+      p.speedMult = 1
+    }
+    return sum
+  }
   applyActiveProfile() {
     if (!this.adventure) {
       const f = profiles.current.forge
@@ -208,6 +236,7 @@ export class Game {
         Math.max(this.player.dashCharges || 0, this.player.maxDashCharges),
       )
     }
+    this.applyHubPerks()
     if (this.mode === 'Hub') {
       this.rooftop.enter(true)
     }
@@ -231,17 +260,23 @@ export class Game {
     this.play = mode === 'Play'
     this.creative = mode === 'Creative'
     this.training = mode === 'Training'
+    if (!(this.play && !custom)) this.campaign.leave()
     hub.visible = mode === 'Hub'
     this.rooftop.enter(hub.visible)
-    park.visible = this.play && !custom
+    park.visible = this.play && !custom && lesson === 0
     school.visible = this.training
     this.builder.root.visible = this.creative || custom
+    let playInst = null
+    if (this.play && !custom) {
+      this.playLevel = Math.max(0, Math.min(PLAY_LEVELS.length - 1, lesson))
+      playInst = this.campaign.enter(this.playLevel)
+    }
     this.blocks = this.adventure
       ? terrain
       : hub.visible
         ? courtyard
-        : park.visible
-          ? parkBlocks
+        : playInst
+          ? playInst.blocks
           : school.visible
             ? trainingBlocks
             : this.arenaMode
@@ -249,7 +284,10 @@ export class Game {
               : this.builder.blocks
     this.builder.select(1)
     if (!this.adventure) this.select(1)
-    if (this.play && !custom) this.ghost.start('summit')
+    if (playInst)
+      this.ghost.start(
+        this.playLevel === 0 ? 'summit' : 'play_' + playInst.def.id,
+      )
     else this.ghost.stop()
     this.time = this.next = 0
     this.running = this.done = false
@@ -274,8 +312,10 @@ export class Game {
         ? { x: 0, y: 0, z: 2 }
         : custom
           ? { ...this.gates[0], yaw: (this.gates[0].q * Math.PI) / 2 }
-          : { x: 0, y: 0, z: 0 }
-    this.player.voidFloor = -5
+          : playInst
+            ? { ...playInst.spawn }
+            : { x: 0, y: 0, z: 0 }
+    this.player.voidFloor = playInst ? playInst.def.voidY : -5
     if (this.arenaMode) {
       const opts = this._pendingArena || {}
       this._pendingArena = null
@@ -285,14 +325,18 @@ export class Game {
     } else {
       this.reset()
     }
+    this.applyHubPerks()
     if (this.creative) this.player.pitch = 0.44
     $('mode').textContent = this.arenaMode
       ? 'PVP ' + this.sumo.format.toUpperCase()
       : custom
         ? 'My course'
-        : mode
+        : playInst
+          ? 'Play · ' + playInst.def.num + ' ' + playInst.def.name
+          : mode
     $('coach').hidden = !this.training
     $('clock').hidden = !this.play
+    $('playHud').hidden = !playInst
     $('hotbar').hidden = !this.creative
     $('item').hidden = !this.creative
     $('objective').hidden = this.training
@@ -314,7 +358,16 @@ export class Game {
       this.combat.select(this.combat.slot)
       this.combat.invuln = 1
     }
+    if (this.play && !this.custom) {
+      this.campaign.onRespawn()
+    }
     this.player.spawn(this.checkpoint)
+    if (this.play && !this.custom) {
+      this.player.voidFloor = this.campaign.def.voidY
+    }
+    if (this.mode === 'Hub') {
+      this.applyHubPerks()
+    }
     const race = this.rooftop.race
     if (this.mode === 'Hub' && race.active) {
       race.pad = race.next - 1
@@ -373,6 +426,13 @@ export class Game {
   advance() {
     if (this.training && this.done)
       this.switch('Training', (this.lesson + 1) % drills.length)
+    else if (
+      this.play &&
+      !this.custom &&
+      this.done &&
+      this.playLevel < PLAY_LEVELS.length - 1
+    )
+      this.switch('Play', this.playLevel + 1, false)
   }
   useTrainingPedestal() {
     if (!this.training) return false
@@ -446,17 +506,27 @@ export class Game {
       }
     }
     if (e !== 'land') return
-    if (this.play && !this.custom && b === route[this.next]) {
-      audio.chime(this.next === route.length - 1 ? 'finish' : 'checkpoint')
-      const delta = this.ghost.checkpoint(this.next, this.time)
-      const dStr = this.ghost.formatDelta(delta)
-      this.checkpoint = b
-      this.next++
-      if (this.next === route.length) this.finish()
-      else
-        this.message(
-          'Checkpoint ' + this.next + ' / 5' + (dStr ? ' · ' + dStr : ''),
-        )
+    if (this.play && !this.custom) {
+      const cps = this.campaign.checkpoints
+      if (cps[this.next]?.block === b) {
+        const isLast = this.next === cps.length - 1
+        audio.chime(isLast ? 'finish' : 'checkpoint')
+        const delta = this.ghost.checkpoint(this.next, this.time)
+        const dStr = this.ghost.formatDelta(delta)
+        const cpGot = this.campaign.markCheckpoint(this.next)
+        this.checkpoint = { x: b.x, y: b.y, z: b.z }
+        this.next++
+        if (this.next === cps.length) this.finish()
+        else
+          this.message(
+            'Checkpoint ' +
+              this.next +
+              ' / ' +
+              cps.length +
+              (cpGot ? ' · +' + cpGot + ' Essence' : '') +
+              (dStr ? ' · ' + dStr : ''),
+          )
+      }
     }
     if (
       (this.creative || this.custom) &&
@@ -484,22 +554,25 @@ export class Game {
   finish() {
     this.running = false
     this.done = true
-    const prevBest = this.custom ? 0 : profiles.current.stats.best
-    this.best = profiles.best(
-      this.time,
-      this.custom ? this.builder.serialize() : null,
-    )
-    if (!this.custom) {
-      this.lastDelta = this.ghost.finish(
-        this.time,
-        !prevBest || this.time <= prevBest,
-      )
-    } else this.lastDelta = null
+    if (this.custom) {
+      this.best = profiles.best(this.time, this.builder.serialize())
+      this.lastDelta = null
+    } else {
+      const sum = this.campaign.recordFinish(this.time)
+      const rec = sum.afterSum.campaign.levels[sum.def.id]
+      this.best = rec?.best || this.time
+      this.lastDelta = this.ghost.finish(this.time, sum.isNewBest)
+      if (sum.afterSum.hasCrown) this.player.crown = true
+      this.broadcastState(true)
+    }
     this.menu('finish')
   }
   step(dt) {
     let p = this.player
-    if (this.mode === 'Hub') animateHub(dt)
+    if (this.mode === 'Hub') {
+      animateHub(dt)
+      animateHubTrophies(this.rooftop.time || 0)
+    }
     if (this.done) return
     if (this.adventure && this.combat.freeze > 0) {
       const stopped = Math.min(dt, this.combat.freeze)
@@ -555,6 +628,7 @@ export class Game {
         this.time += dt
         if (!this.custom) this.ghost.record(this.time, p, dt)
       }
+      if (!this.custom) this.campaign.step(dt, p)
       if (this.running && !this.manualControls) this.controls.hidden = true
       if (this.custom) {
         const end = this.gates[1]
@@ -812,7 +886,16 @@ export class Game {
     let cue = '',
       obj = '',
       marker = null
-    if (this.mode === 'Hub' && !this.rooftop.race.active) obj = 'Central Plaza'
+    if (this.mode === 'Hub' && !this.rooftop.race.active) {
+      const sum = campaignSummary(profiles.current)
+      obj = sum.unlocked.length
+        ? 'Central Plaza  ·  ' +
+          sum.unlocked.map((b) => b.icon).join(' ') +
+          '  ' +
+          sum.totalStars +
+          '★'
+        : 'Central Plaza'
+    }
     if (this.creative) {
       this.builder.aim(cam, p)
       const houseTag = this.housing.active
@@ -836,10 +919,30 @@ export class Game {
       if (this.custom) {
         obj = 'Reach the finish gate'
         marker = this.gates[1]
+        $('playHud').hidden = true
       } else {
-        obj = 'Checkpoint ' + this.next + ' / 5'
-        marker = route[this.next]
+        const cps = this.campaign.checkpoints
+        const starsGot = this.campaign.starsHit.filter(Boolean).length
+        obj =
+          this.campaign.def.num +
+          ' ' +
+          this.campaign.def.name +
+          ' · CP ' +
+          this.next +
+          ' / ' +
+          cps.length
+        marker = cps[this.next]?.block
+        const ph = $('playHud')
+        ph.hidden = false
+        ph.textContent =
+          '⭐ ' +
+          starsGot +
+          '/3   ·   ' +
+          this.campaign.paceTag(this.time) +
+          (this.campaign.falls === 0 ? '   ·   ✨ FLAWLESS' : '')
       }
+    } else {
+      $('playHud').hidden = true
     }
     if (this.training) {
       const [title, tip] = drills[this.lesson]
@@ -924,7 +1027,11 @@ export class Game {
       vtag.z > 1 ||
       vtag.z < 0
     if (!tag.hidden) {
-      const baseTag = [profiles.current.hunt.title, profiles.current.name]
+      const baseTag = [
+        p.crown ? '👑' : '',
+        profiles.current.hunt.title,
+        profiles.current.name,
+      ]
         .filter(Boolean)
         .join(' · ')
       const bubble =
