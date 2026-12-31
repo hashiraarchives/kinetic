@@ -501,16 +501,16 @@ export class SumoArenaSystem {
     for (const s of this.layout.solids) {
       this.blocks.push(s)
       if (s.kind === 11) {
-        // Kinetic Trampoline
-        box(s.x, s.y - s.h / 2, s.z, s.w, s.h, s.d, dark, arenaRoot)
-        box(s.x, s.y - 0.04, s.z, s.w - 0.3, 0.09, s.d - 0.3, 0x1e2b40, arenaRoot)
-        box(s.x, s.y + 0.01, s.z, s.w - 0.72, 0.03, s.d - 0.72, 0x48f5d6, arenaRoot, false)
-        box(s.x, s.y + 0.02, s.z, s.w - 1.35, 0.03, s.d - 1.35, orange, arenaRoot, false)
+        // Kinetic Trampoline (non-overlapping stacked layers -> zero Z-fighting)
+        box(s.x, s.y - s.h / 2 - 0.02, s.z, s.w, s.h - 0.04, s.d, dark, arenaRoot)
+        box(s.x, s.y - 0.015, s.z, s.w - 0.3, 0.03, s.d - 0.3, 0x1e2b40, arenaRoot)
+        box(s.x, s.y + 0.024, s.z, s.w - 0.72, 0.018, s.d - 0.72, 0x48f5d6, arenaRoot, false)
+        box(s.x, s.y + 0.048, s.z, s.w - 1.35, 0.018, s.d - 1.35, orange, arenaRoot, false)
       } else if (s.kind === 6) {
         // Wall-run billboard
         box(s.x, s.y - s.h / 2, s.z, s.w, s.h, s.d, dark, arenaRoot)
-        box(s.x, s.y - 0.28, s.z, s.w + 0.03, 0.14, s.d + 0.03, pal.trim, arenaRoot, false)
-        box(s.x, s.y - s.h + 0.35, s.z, s.w + 0.03, 0.12, s.d + 0.03, pal.trim, arenaRoot, false)
+        box(s.x, s.y - 0.28, s.z, s.w + 0.07, 0.14, s.d + 0.07, pal.trim, arenaRoot, false)
+        box(s.x, s.y - s.h + 0.35, s.z, s.w + 0.07, 0.12, s.d + 0.07, pal.trim, arenaRoot, false)
       } else if (s.kind === 3) {
         // Vault rail
         box(s.x, s.y - 0.06, s.z, s.w, 0.12, s.d, orange, arenaRoot)
@@ -518,7 +518,8 @@ export class SumoArenaSystem {
           box(s.x + side * (s.w / 2 - 0.12), s.y - 0.5, s.z, 0.1, 1, 0.12, dark, arenaRoot)
       } else {
         box(s.x, s.y - s.h / 2, s.z, s.w, s.h, s.d, s.color || pal.solid, arenaRoot)
-        box(s.x, s.y - 0.03, s.z, s.w + 0.02, 0.06, s.d + 0.02, pal.trim, arenaRoot, false)
+        // Side collar sits strictly below top face (s.y - 0.04) -> zero top-face Z-fighting!
+        box(s.x, s.y - 0.085, s.z, s.w + 0.06, 0.07, s.d + 0.06, pal.trim, arenaRoot, false)
       }
     }
 
@@ -537,13 +538,14 @@ export class SumoArenaSystem {
         metalness: 0.08,
       })
       t.mesh = box(t.x, t.y - t.h / 2, t.z, t.w, t.h, t.d, t.mat, arenaRoot)
+      // Strictly raised above tile top (bottom at t.y + 0.015) -> zero flicker!
       t.topStrip = box(
         t.x,
-        t.y - 0.015,
+        t.y + 0.025,
         t.z,
-        t.w * 0.78,
-        0.025,
-        t.d * 0.78,
+        t.w * 0.76,
+        0.02,
+        t.d * 0.76,
         t.tnt ? 0xffe49e : pal.trim,
         arenaRoot,
         false,
@@ -1542,7 +1544,7 @@ export class SumoArenaSystem {
         }
         if (t.topStrip) {
           t.topStrip.position.x = t.mesh.position.x
-          t.topStrip.position.y = t.mesh.position.y + t.h / 2 - 0.015
+          t.topStrip.position.y = t.mesh.position.y + t.h / 2 + 0.025
           t.topStrip.position.z = t.mesh.position.z
         }
         if (t.timer >= 0.72) {

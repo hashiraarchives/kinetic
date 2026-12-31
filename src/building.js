@@ -52,14 +52,14 @@ function model(b, parent, ghost, finish = false) {
   } else if (b.kind === 11) {
     // Kinetic Spring Trampoline (dark frame, glowing bounce coils & pad)
     for (let s of [-1, 1]) {
-      put(s * (w / 2 - 0.12), 0.16, 0, 0.24, 0.32, d, dark)
-      put(0, 0.16, s * (d / 2 - 0.12), w, 0.32, 0.24, dark)
-      put(s * (w / 2 - 0.06), 0.34, 0, 0.14, 0.04, d, 0x48f5d6)
-      put(0, 0.34, s * (d / 2 - 0.06), w, 0.04, 0.14, 0x48f5d6)
+      put(s * (w / 2 - 0.12), 0.15, 0, 0.24, 0.3, d, dark)
+      put(0, 0.15, s * (d / 2 - 0.12), w - 0.48, 0.3, 0.24, dark)
+      put(s * (w / 2 - 0.06), 0.33, 0, 0.14, 0.03, d, 0x48f5d6)
+      put(0, 0.33, s * (d / 2 - 0.06), w - 0.28, 0.03, 0.14, 0x48f5d6)
     }
-    put(0, 0.28, 0, w - 0.42, 0.14, d - 0.42, 0x1e2b40)
-    put(0, 0.36, 0, w - 0.85, 0.025, d - 0.85, orange)
-    put(0, 0.37, 0, w - 1.5, 0.025, d - 1.5, 0x48f5d6)
+    put(0, 0.24, 0, w - 0.48, 0.14, d - 0.48, 0x1e2b40)
+    put(0, 0.34, 0, w - 0.85, 0.02, d - 0.85, orange)
+    put(0, 0.37, 0, w - 1.5, 0.02, d - 1.5, 0x48f5d6)
   } else {
     put(
       0,
@@ -70,21 +70,21 @@ function model(b, parent, ghost, finish = false) {
       d,
       b.kind === 2 ? tile : b.kind === 7 ? 0x197d74 : dark,
     )
-    put(0, h - 0.05, d / 2 + 0.005, w, 0.092, 0.015, accent)
-    put(0, h - 0.05, -d / 2 - 0.005, w, 0.092, 0.015, accent)
+    put(0, h - 0.055, d / 2 + 0.015, w, 0.092, 0.02, accent)
+    put(0, h - 0.055, -d / 2 - 0.015, w, 0.092, 0.02, accent)
     for (let s of [-1, 1])
-      put(s * (w / 2 - 0.06), h, 0.0, 0.1, 0.018, d, accent)
+      put(s * (w / 2 - 0.06), h + 0.022, 0.0, 0.1, 0.016, d, accent)
     if (b.kind === 6)
       for (let i = -3; i <= 3; i++)
         for (let s of [-1, 1])
-          put(i * 0.55, 2, d / 2 + 0.02, 0.115, 0.45, 0.04, orange).rotation.z =
+          put(i * 0.55, 2, d / 2 + 0.03, 0.115, 0.45, 0.04, orange).rotation.z =
             s * 0.78
     if (b.kind === 8 || b.kind === 7)
       for (let s of [-1, 1])
-        put(0, h + 0.01, s * (d / 2 - 0.055), w, 0.016, 0.1, accent)
+        put(0, h + 0.022, s * (d / 2 - 0.055), w - 0.24, 0.016, 0.1, accent)
     if (b.kind === 8)
       for (let i = 0; i < 2; i++)
-        put(0, h + 0.02, 0, i ? 0.15 : 0.83, 0.02, i ? 0.83 : 0.15, white)
+        put(0, h + 0.035, 0, i ? 0.15 : 0.83, 0.018, i ? 0.83 : 0.15, white)
   }
   return g
 }

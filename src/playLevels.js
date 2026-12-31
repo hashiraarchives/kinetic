@@ -84,10 +84,10 @@ export const PLAY_LEVELS = [
     num: '02',
     name: 'Vault Alley',
     diff: '★★☆☆',
-    tag: 'Boost Strips · Rails · Crawl Ducts',
-    desc: 'Hit cyan Speed Boost strips, vault orange rails, slide/crawl under low neon ducts (X), and launch the final trampoline.',
-    par: { ace: 15.0, gold: 20.0, silver: 28.0, bronze: 42.0 },
-    clearBonus: 28,
+    tag: '8 CPs · Winding S-Curve · Overpass · Ducts',
+    desc: 'Race a sweeping S-curve courtyard with dual rooftop lanes, directional speed boosts, crawl ducts (X), and an elevated overpass.',
+    par: { ace: 28.0, gold: 37.0, silver: 50.0, bronze: 75.0 },
+    clearBonus: 30,
     voidY: -6,
   },
   {
@@ -95,10 +95,10 @@ export const PLAY_LEVELS = [
     num: '03',
     name: 'Neon Wall-Run Gorge',
     diff: '★★★☆',
-    tag: 'Wall-Runs · Rope Nets · Shuttles',
-    desc: 'Chain alternating left/right wall-run billboards (E), ride a gliding shuttle platform, and climb a suspended rope net.',
-    par: { ace: 18.0, gold: 24.5, silver: 34.0, bronze: 50.0 },
-    clearBonus: 36,
+    tag: '8 CPs · Canyon Switchbacks · Cross-Gorge Bridges',
+    desc: 'Chain multi-axis wall-runs (E), cross a sprawling gorge via shuttles and cliff spurs, scale rope nets, and return overhead.',
+    par: { ace: 33.0, gold: 44.0, silver: 60.0, bronze: 88.0 },
+    clearBonus: 38,
     voidY: -7.5,
   },
   {
@@ -106,10 +106,10 @@ export const PLAY_LEVELS = [
     num: '04',
     name: 'Crumble Skyway',
     diff: '★★★☆',
-    tag: 'TNT-Run Tiles · Trampolines · Mats',
-    desc: 'Sprint non-stop across crumbling sky tiles that collapse behind your heels, bouncing between trampolines and landing mats.',
-    par: { ace: 19.0, gold: 26.0, silver: 36.0, bronze: 52.0 },
-    clearBonus: 42,
+    tag: '9 CPs · 3-Lane Archipelago · Shatter Loop',
+    desc: 'Navigate a broad 3-lane crumbling archipelago, drop onto lower bounce decks, and cascade back up across floating TNT sky-bridges.',
+    par: { ace: 36.0, gold: 48.0, silver: 65.0, bronze: 95.0 },
+    clearBonus: 46,
     voidY: -8,
   },
   {
@@ -117,10 +117,10 @@ export const PLAY_LEVELS = [
     num: '05',
     name: 'Pendulum Spire',
     diff: '★★★★',
-    tag: 'Moving Platforms · Sweeping Lasers · Ascent',
-    desc: 'Ascend a vertical tower past sweeping crimson hazard beams (jump or X-crawl!), rising shuttles, rope nets & spring pads.',
-    par: { ace: 23.0, gold: 31.0, silver: 43.0, bronze: 62.0 },
-    clearBonus: 50,
+    tag: '9 CPs · 360° Helical Tower · Multi-Axis Lasers',
+    desc: 'Spiral 360° up a towering hollow spire past jump-over and crawl-under lasers, elevators, rope nets, and sky bridges to the central crown.',
+    par: { ace: 42.0, gold: 56.0, silver: 76.0, bronze: 110.0 },
+    clearBonus: 54,
     voidY: -8,
   },
   {
@@ -128,10 +128,10 @@ export const PLAY_LEVELS = [
     num: '06',
     name: 'Kinetic Apex',
     diff: '★★★★★',
-    tag: 'All Obstacles · Grand Finale',
-    desc: 'Every parkour skill combined: boost strips, crumbling bridges, wall-runs, moving shuttles, laser sweepers & mega trampolines!',
-    par: { ace: 27.0, gold: 36.0, silver: 49.0, bronze: 70.0 },
-    clearBonus: 65,
+    tag: '10 CPs · Multi-Wing Parkour Fortress · Finale',
+    desc: 'Conquer a sprawling multi-wing sky fortress uniting every obstacle: cross-bridges, crumbling runs, wall-runs, lasers, shuttles & mega leaps!',
+    par: { ace: 48.0, gold: 64.0, silver: 86.0, bronze: 125.0 },
+    clearBonus: 70,
     voidY: -9,
   },
 ]
@@ -233,9 +233,9 @@ let trophySignMat = null
 let lastTrophySig = ''
 
 function buildHubTrophyMonument() {
-  // Base dais & glowing rim
+  // Base dais & glowing rim (non-overlapping heights -> zero flicker)
   box(0, 0.16, 0, 7.6, 0.32, 3.2, dark, trophyRoot)
-  box(0, 0.34, 0, 7.7, 0.05, 3.3, 0xffd24d, trophyRoot, false)
+  box(0, 0.355, 0, 7.7, 0.04, 3.3, 0xffd24d, trophyRoot, false)
   // 6 individual level trophy pillars
   const medalMatDefault = new T.MeshStandardMaterial({
     color: 0x3b445e,
@@ -248,7 +248,7 @@ function buildHubTrophyMonument() {
     const px = -2.75 + i * 1.1
     box(px, 0.72, -0.35, 0.76, 0.8, 0.76, 0x2a3144, trophyRoot)
     const trimMat = new T.MeshBasicMaterial({ color: 0x5c6882 })
-    box(px, 1.13, -0.35, 0.8, 0.05, 0.8, trimMat, trophyRoot, false)
+    box(px, 1.155, -0.35, 0.8, 0.04, 0.8, trimMat, trophyRoot, false)
     const mat = medalMatDefault.clone()
     const crystal = mesh(crystalGeo, mat, px, 1.56, -0.35, trophyRoot, false)
     const halo = mesh(ringGeo, trimMat, px, 1.56, -0.35, trophyRoot, false)
@@ -356,8 +356,9 @@ export function animateHubTrophies(time) {
 
 buildHubTrophyMonument()
 
-// === LEVEL GEOMETRY & OBSTACLE BUILDER ===
+// === LEVEL GEOMETRY & OBSTACLE BUILDER (Zero-Z-Fighting Non-Overlapping Layers!) ===
 const boostMat = new T.MeshBasicMaterial({ color: 0x4effdb })
+const boostArrowMat = new T.MeshBasicMaterial({ color: 0xeaffff })
 const laserMat = new T.MeshBasicMaterial({ color: 0xff3b5c })
 const starMat = new T.MeshBasicMaterial({ color: 0xffdf59 })
 const starRingMat = new T.MeshBasicMaterial({
@@ -368,12 +369,18 @@ const starRingMat = new T.MeshBasicMaterial({
 const cpPendingMat = new T.MeshBasicMaterial({
   color: 0xff8a3d,
   transparent: true,
-  opacity: 0.75,
+  opacity: 0.78,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
 })
 const cpDoneMat = new T.MeshBasicMaterial({
   color: 0x52f7c8,
   transparent: true,
   opacity: 0.9,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
 })
 
 function buildLevelInstance(levelIndex) {
@@ -390,21 +397,22 @@ function buildLevelInstance(levelIndex) {
   const addBeacon = (b, idx, isFinish) => {
     const mat = cpPendingMat.clone()
     const ring = mesh(
-      new T.TorusGeometry(isFinish ? 1.5 : 1.05, isFinish ? 0.1 : 0.07, 6, 26),
+      new T.TorusGeometry(isFinish ? 1.55 : 1.08, isFinish ? 0.1 : 0.07, 6, 26),
       mat,
       b.x,
-      b.y + (isFinish ? 1.7 : 1.3),
+      b.y + (isFinish ? 1.75 : 1.35),
       b.z,
       root,
       false,
     )
+    // Strictly raised above slab top face (bottom at b.y + 0.022) -> zero Z-fighting!
     const pad = box(
       b.x,
-      b.y + 0.015,
+      b.y + 0.034,
       b.z,
-      min(b.w - 0.3, 2.4),
-      0.03,
-      min(b.d - 0.3, 2.4),
+      min(b.w - 0.35, 2.4),
+      0.024,
+      min(b.d - 0.35, 2.4),
       mat,
       root,
       false,
@@ -422,23 +430,34 @@ function buildLevelInstance(levelIndex) {
 
   const addStar = (x, y, z, idx) => {
     const g = group(x, y, z, root)
-    const gem = mesh(new T.OctahedronGeometry(0.32, 0), starMat, 0, 0, 0, g, false)
-    const halo = mesh(new T.TorusGeometry(0.46, 0.03, 6, 20), starRingMat, 0, 0, 0, g, false)
+    const gem = mesh(new T.OctahedronGeometry(0.34, 0), starMat, 0, 0, 0, g, false)
+    const halo = mesh(new T.TorusGeometry(0.48, 0.032, 6, 20), starRingMat, 0, 0, 0, g, false)
     stars.push({ idx, x, y, z, group: g, gem, halo, collected: false })
   }
 
-  const addSlab = (x, y, z, w, d, h = 0.7, cpIdx = 0, isFinish = false, color = 0x3b445e) => {
+  const addSlab = (x, y, z, w, d, h = 0.72, cpIdx = 0, isFinish = false, color = 0x3b445e) => {
     const b = { x, y, z, w, d, h }
     blocks.push(b)
     box(x, y - h / 2, z, w, h, d, color, root)
-    box(x, y - 0.03, z, w + 0.02, 0.06, d + 0.02, isFinish ? 0x52f7c8 : orange, root, false)
+    // Side neon collar sits strictly BELOW top surface (top at y - 0.055) -> ZERO top-face Z-fighting!
+    box(x, y - 0.095, z, w + 0.08, 0.08, d + 0.08, isFinish ? 0x52f7c8 : orange, root, false)
     if (cpIdx > 0) addBeacon(b, cpIdx - 1, isFinish)
     return b
   }
 
   const addBoost = (x, y, z, w, d, dirX = 0, dirZ = -1) => {
-    const b = addSlab(x, y, z, w, d, 0.55, 0, false, 0x1b3340)
-    box(x, y + 0.02, z, w * 0.72, 0.03, d * 0.78, boostMat, root, false)
+    const b = addSlab(x, y, z, w, d, 0.6, 0, false, 0x1b3340)
+    // Raised boost pad (bottom at y + 0.02) + glowing directional chevrons!
+    box(x, y + 0.032, z, w * 0.74, 0.024, d * 0.78, boostMat, root, false)
+    const ang = Math.atan2(-dirX, -dirZ)
+    const span = Math.abs(dirX) > Math.abs(dirZ) ? w : d
+    for (let i = -1; i <= 1; i++) {
+      const off = i * Math.min(1.2, span * 0.25)
+      const cg = group(x + dirX * off, y + 0.058, z + dirZ * off, root)
+      cg.rotation.y = ang
+      box(-0.28, 0, 0.14, 0.68, 0.016, 0.14, boostArrowMat, cg, false).rotation.y = 0.62
+      box(0.28, 0, 0.14, 0.68, 0.016, 0.14, boostArrowMat, cg, false).rotation.y = -0.62
+    }
     boosts.push({ x, y, z, w, d, dirX, dirZ, block: b })
     return b
   }
@@ -447,29 +466,40 @@ function buildLevelInstance(levelIndex) {
     const b = { x, y: y + 0.94, z, w, d, h: 0.94, kind: 3 }
     blocks.push(b)
     box(x, y + 0.9, z, w, 0.12, d, orange, root)
-    for (const s of [-1, 1]) box(x + s * (w / 2 - 0.14), y + 0.45, z, 0.09, 0.9, 0.1, dark, root)
+    if (w >= d) {
+      for (const s of [-1, 1]) box(x + s * (w / 2 - 0.14), y + 0.44, z, 0.09, 0.88, 0.1, dark, root)
+    } else {
+      for (const s of [-1, 1]) box(x, y + 0.44, z + s * (d / 2 - 0.14), 0.1, 0.88, 0.09, dark, root)
+    }
     return b
   }
 
-  const addDuct = (x, y, z, w, d) => {
-    // Low overhead bar at y + 1.05..2.4 -> must press X to lie prone & crawl under!
+  const addDuct = (x, y, z, w, d, alongX = false) => {
+    // Low overhead bar at y + 1.02..2.4 -> must press X to lie prone & crawl under!
     const top = y + 2.4,
       h = 1.38
     const b = { x, y: top, z, w, d, h }
     blocks.push(b)
     box(x, top - h / 2, z, w, h, d, 0x262c3d, root)
-    box(x, top - h + 0.05, z, w + 0.04, 0.1, d + 0.04, 0xff5a6e, root, false)
-    for (const s of [-1, 1])
-      box(x + s * (w / 2 - 0.16), y + 0.52, z, 0.24, 1.04, d, dark, root)
+    // Side crimson collar strictly clear of underside (bottom at top - h + 0.09) -> zero Z-fighting!
+    box(x, top - h + 0.14, z, w + 0.08, 0.1, d + 0.08, 0xff5a6e, root, false)
+    if (alongX) {
+      for (const s of [-1, 1])
+        box(x, y + 0.51, z + s * (d / 2 - 0.16), w, 1.02, 0.24, dark, root)
+    } else {
+      for (const s of [-1, 1])
+        box(x + s * (w / 2 - 0.16), y + 0.51, z, 0.24, 1.02, d, dark, root)
+    }
   }
 
-  const addTramp = (x, y, z, w = 3.2, d = 3.2) => {
-    const b = { x, y, z, w, d, h: 0.45, kind: 11 }
+  const addTramp = (x, y, z, w = 3.4, d = 3.4) => {
+    const b = { x, y, z, w, d, h: 0.46, kind: 11 }
     blocks.push(b)
-    box(x, y - 0.22, z, w, 0.45, d, dark, root)
-    box(x, y - 0.03, z, w - 0.35, 0.08, d - 0.35, 0x1e2b40, root)
-    box(x, y + 0.015, z, w - 0.78, 0.03, d - 0.78, 0x48f5d6, root, false)
-    box(x, y + 0.025, z, w - 1.5, 0.03, d - 1.5, orange, root, false)
+    // Strictly non-overlapping stacked heights -> zero flicker!
+    box(x, y - 0.25, z, w, 0.42, d, dark, root)
+    box(x, y - 0.015, z, w - 0.34, 0.03, d - 0.34, 0x1e2b40, root)
+    box(x, y + 0.024, z, w - 0.78, 0.018, d - 0.78, 0x48f5d6, root, false)
+    box(x, y + 0.05, z, w - 1.5, 0.018, d - 1.5, orange, root, false)
     return b
   }
 
@@ -477,40 +507,53 @@ function buildLevelInstance(levelIndex) {
     const b = { x, y, z, w, d, h, kind: 6 }
     blocks.push(b)
     box(x, y - h / 2, z, w, h, d, dark, root)
-    box(x, y - 0.28, z, w + 0.04, 0.14, d + 0.04, 0x48f5d6, root, false)
-    box(x, y - h + 0.35, z, w + 0.04, 0.12, d + 0.04, orange, root, false)
+    box(x, y - 0.28, z, w + 0.08, 0.14, d + 0.08, 0x48f5d6, root, false)
+    box(x, y - h + 0.35, z, w + 0.08, 0.12, d + 0.08, orange, root, false)
     return b
   }
 
   const addNet = (x, y, z, w = 3.6, h = 4.8, d = 0.28) => {
     const b = { x, y, z, w, d, h, kind: 10 }
     blocks.push(b)
+    const alongX = w >= d
     for (const s of [-1, 1]) {
-      box(x + s * (w / 2 - 0.08), y - h / 2, z, 0.16, h, d, dark, root)
-      box(x, y - (s > 0 ? 0.08 : h - 0.08), z, w, 0.16, d, dark, root)
+      if (alongX) {
+        box(x + s * (w / 2 - 0.08), y - h / 2, z, 0.16, h, d, dark, root)
+        box(x, y - (s > 0 ? 0.08 : h - 0.08), z, w - 0.32, 0.16, d, dark, root)
+      } else {
+        box(x, y - h / 2, z + s * (d / 2 - 0.08), w, h, 0.16, dark, root)
+        box(x, y - (s > 0 ? 0.08 : h - 0.08), z, w, 0.16, d - 0.32, dark, root)
+      }
     }
-    for (let rx = -w / 2 + 0.55; rx <= w / 2 - 0.55; rx += 0.62)
-      box(x + rx, y - h / 2, z, 0.06, h - 0.2, 0.06, 0xd4a96a, root)
-    for (let ry = 0.5; ry <= h - 0.4; ry += 0.6)
-      box(x, y - ry, z, w - 0.2, 0.06, 0.06, 0xd4a96a, root)
+    const span = alongX ? w : d
+    for (let u = -span / 2 + 0.55; u <= span / 2 - 0.55; u += 0.62) {
+      if (alongX) box(x + u, y - h / 2, z, 0.06, h - 0.24, 0.06, 0xd4a96a, root)
+      else box(x, y - h / 2, z + u, 0.06, h - 0.24, 0.06, 0xd4a96a, root)
+    }
+    for (let ry = 0.5; ry <= h - 0.4; ry += 0.6) {
+      if (alongX) box(x, y - ry, z, w - 0.24, 0.06, 0.06, 0xd4a96a, root)
+      else box(x, y - ry, z, 0.06, 0.06, d - 0.24, 0xd4a96a, root)
+    }
     return b
   }
 
-  const addMat = (x, y, z, w = 4.0, d = 4.0) => {
+  const addMat = (x, y, z, w = 4.4, d = 4.4) => {
     const b = { x, y, z, w, d, h: 0.5, kind: 7 }
     blocks.push(b)
     box(x, y - 0.25, z, w, 0.5, d, 0x197d74, root)
-    box(x, y + 0.015, z, w - 0.3, 0.03, d - 0.3, 0x36dcb0, root, false)
+    // Strictly raised above mat top (bottom at y + 0.017) -> zero Z-fighting!
+    box(x, y + 0.028, z, w - 0.34, 0.022, d - 0.34, 0x36dcb0, root, false)
     return b
   }
 
-  const addCrumble = (x, y, z, w = 2.4, d = 2.4) => {
+  const addCrumble = (x, y, z, w = 2.5, d = 2.5) => {
     const mat = new T.MeshStandardMaterial({
       color: 0xe85a4f,
       roughness: 0.72,
     })
     const m = box(x, y - 0.22, z, w, 0.44, d, mat, root)
-    const strip = box(x, y - 0.01, z, w * 0.74, 0.025, d * 0.74, 0xffe49e, root, false)
+    // Strictly raised above tile top (bottom at y + 0.016) -> zero flicker!
+    const strip = box(x, y + 0.027, z, w * 0.72, 0.022, d * 0.72, 0xffe49e, root, false)
     const b = {
       x,
       y,
@@ -539,7 +582,8 @@ function buildLevelInstance(levelIndex) {
       sy = y + sin(phase) * ay,
       sz = z + sin(phase) * az
     const m = box(sx, sy - 0.28, sz, w, 0.56, d, 0x30587a, root)
-    const trim = box(sx, sy + 0.01, sz, w + 0.02, 0.05, d + 0.02, 0x61ffdc, root, false)
+    // Side neon collar strictly BELOW top surface (top at sy - 0.06) -> zero Z-fighting!
+    const trim = box(sx, sy - 0.1, sz, w + 0.08, 0.08, d + 0.08, 0x61ffdc, root, false)
     const b = {
       x: sx,
       y: sy,
@@ -566,11 +610,13 @@ function buildLevelInstance(levelIndex) {
     return b
   }
 
-  const addLaser = (x, y, z, w, hOffset = 0.55, sweepAmp = 2.2, speed = 2.1, phase = 0, axis = 'z') => {
+  const addLaser = (x, y, z, span, hOffset = 0.55, sweepAmp = 2.2, speed = 2.1, phase = 0, axis = 'z') => {
     const off = sin(phase) * sweepAmp
     const lx = x + (axis === 'x' ? off : 0),
       lz = z + (axis === 'z' ? off : 0)
-    const m = box(lx, y + hOffset, lz, w, 0.22, 0.22, laserMat, root, false)
+    const bw = axis === 'z' ? span : 0.22
+    const bd = axis === 'z' ? 0.22 : span
+    const m = box(lx, y + hOffset, lz, bw, 0.22, bd, laserMat, root, false)
     lasers.push({
       baseX: x,
       baseY: y + hOffset,
@@ -578,7 +624,8 @@ function buildLevelInstance(levelIndex) {
       x: lx,
       y: y + hOffset,
       z: lz,
-      w,
+      w: bw,
+      d: bd,
       sweepAmp,
       speed,
       phase,
@@ -587,7 +634,7 @@ function buildLevelInstance(levelIndex) {
     })
   }
 
-  // === LEVEL 0: SUMMIT CLASSIC (reuses original parkBlocks & route + adds Star Shards & glowing beacons!) ===
+  // === LEVEL 0: SUMMIT CLASSIC (original parkBlocks & route + Star Shards & glowing beacons!) ===
   if (def.id === 'summit') {
     for (const b of parkBlocks) blocks.push(b)
     summitRoute.forEach((b, i) => addBeacon(b, i, i === summitRoute.length - 1))
@@ -595,181 +642,295 @@ function buildLevelInstance(levelIndex) {
     return { def, root, blocks, checkpoints, boosts, crumbles, movers, lasers, stars, spawn: { x: 0, y: 0, z: 0 } }
   }
 
-  // === LEVEL 1: VAULT ALLEY ===
+  // === LEVEL 1: VAULT ALLEY (8 CPs · Winding S-Curve Courtyard, Dual Lanes & Elevated Overpass) ===
   if (def.id === 'vault_alley') {
-    addSlab(0, 0, 1, 8, 8)
-    addBoost(0, 0, -5.5, 4.4, 5.2)
-    addSlab(0, 0, -13, 5, 6)
-    addRail(0, 0, -13, 4.2)
-    addSlab(0, 0.5, -21, 5, 5, 0.7, 1) // CP 1
-    addStar(0, 2.3, -13, 0) // Star 1 high over vault rail!
+    // Leg 1 (North -Z) + Side Bonus Rafter
+    addSlab(0, 0, 1, 7.6, 7.6)
+    addBoost(0, 0, -5.5, 4.4, 5.2, 0, -1)
+    addSlab(0, 0, -13, 5.2, 6.2)
+    addRail(0, 0, -13, 4.2, 0.18)
+    addSlab(-6.4, 0.8, -13, 3.6, 5.2) // Side rafter spur!
+    addStar(-6.4, 2.25, -13, 0) // Star 1 on west rafter!
+    addSlab(0, 0.5, -21, 5.6, 5.6, 0.72, 1) // CP 1
 
-    // Crawl duct sprint section!
-    addSlab(0, 0.5, -29.5, 5, 11)
-    addDuct(0, 0.5, -28.5, 4.8, 3.2)
-    addStar(0, 1.05, -28.5, 1) // Star 2 tucked inside crawl duct!
-    addSlab(0, 0.8, -39, 5, 5, 0.7, 2) // CP 2
+    // Leg 2 (Turn East +X): Directional Boost + East Crawl Duct + East Vault Rail
+    addBoost(6.4, 0.5, -21, 5.2, 4.4, 1, 0)
+    addSlab(14.5, 0.5, -21, 9.6, 5.2)
+    addDuct(14.5, 0.5, -21, 3.2, 5.0, true)
+    addSlab(22.5, 0.8, -21, 5.4, 5.2)
+    addRail(22.5, 0.8, -21, 0.18, 4.2)
+    addSlab(29.5, 1.1, -21, 5.6, 5.6, 0.72, 2) // CP 2
 
-    // High-speed boost jump over gap + second vault rail
-    addBoost(0, 0.8, -44.5, 4.2, 5.0)
-    addSlab(0, 1.2, -55, 5, 6, 0.7, 3) // CP 3
-    addRail(0, 1.2, -55, 4.2)
+    // Leg 3 (Turn North -Z): Dual Parallel Rooftop Lanes (Fast Rail vs Wide Terrace)
+    addSlab(26.4, 1.4, -29.8, 4.0, 8.2)
+    addRail(26.4, 1.4, -29.8, 3.4, 0.18)
+    addSlab(32.8, 1.4, -29.8, 4.4, 8.6)
+    addSlab(29.5, 1.8, -39.5, 6.8, 5.4, 0.72, 3) // CP 3
 
-    // Zig-zag side boost pads + trampoline launch to finish roof!
-    addSlab(-4.2, 1.8, -62.5, 4.2, 4.2)
-    addSlab(4.2, 2.4, -69.5, 4.2, 4.2, 0.7, 4) // CP 4
-    addTramp(0, 2.4, -76.5, 3.4, 3.4)
-    addStar(0, 7.6, -80.5, 2) // Star 3 at trampoline apex!
-    addSlab(0, 6.2, -85.5, 7, 7, 0.8, 5, true) // CP 5 FINISH
+    // Leg 4 (Turn West -X): Broad Staggered Skyline Ledges
+    addSlab(21.5, 2.2, -42.5, 4.8, 4.8)
+    addSlab(14.0, 2.6, -38.5, 4.8, 4.8)
+    addSlab(6.5, 3.0, -43.0, 4.8, 4.8)
+    addSlab(-1.0, 3.4, -39.0, 4.8, 4.8)
+    addSlab(-8.5, 3.8, -42.0, 5.8, 5.8, 0.72, 4) // CP 4
+
+    // Leg 5 (West Duct + Trampoline Launch UP onto South-East Overpass!)
+    addSlab(-16.8, 3.8, -42.0, 8.6, 5.2)
+    addDuct(-16.8, 3.8, -42.0, 3.2, 5.0, true)
+    addStar(-16.8, 4.38, -42.0, 1) // Star 2 tucked inside west crawl duct!
+    addTramp(-23.8, 3.8, -42.0, 3.8, 3.8)
+    addSlab(-23.8, 7.8, -33.0, 5.8, 5.8, 0.72, 5) // CP 5 (Upper Overpass)
+
+    // Leg 6 (Loop East +X HIGH ABOVE earlier plaza!)
+    addBoost(-16.5, 7.8, -31.5, 5.6, 4.4, 1, 0)
+    addSlab(-7.5, 8.0, -31.5, 6.6, 4.8)
+    addRail(-7.5, 8.0, -31.5, 0.18, 4.2)
+    addSlab(1.8, 8.3, -31.5, 6.2, 4.8)
+    addSlab(10.5, 8.6, -31.5, 5.8, 5.8, 0.72, 6) // CP 6
+
+    // Leg 7 (Turn North -Z): Final High-Speed Boost + Trampoline Finale!
+    addBoost(10.5, 8.6, -38.5, 4.4, 5.2, 0, -1)
+    addSlab(10.5, 9.0, -47.5, 5.4, 6.4)
+    addRail(10.5, 9.0, -47.5, 4.4, 0.18)
+    addSlab(10.5, 9.4, -56.0, 5.8, 5.8, 0.72, 7) // CP 7
+    addTramp(10.5, 9.4, -62.5, 3.6, 3.6)
+    addStar(10.5, 14.4, -67.5, 2) // Star 3 at finale trampoline apex!
+    addSlab(10.5, 13.0, -72.5, 7.6, 7.6, 0.85, 8, true) // CP 8 FINISH
     return { def, root, blocks, checkpoints, boosts, crumbles, movers, lasers, stars, spawn: { x: 0, y: 0, z: 1 } }
   }
 
-  // === LEVEL 2: NEON WALL-RUN GORGE ===
+  // === LEVEL 2: NEON WALL-RUN GORGE (8 CPs · Canyon Switchbacks, Cross-Gorge Bridges & Sky Return) ===
   if (def.id === 'wallrun_gorge') {
-    addSlab(0, 0, 1, 7, 7)
-    addBoost(0, 0, -5, 4, 4.6)
-    // Right Wall-Run panel
+    // Leg 1 (North -Z)
+    addSlab(0, 0, 1, 7.4, 7.4)
+    addBoost(0, 0, -5, 4.2, 4.8, 0, -1)
     addWall(3.2, 3.8, -13.5, 0.55, 10.5, 4.2)
-    addStar(2.0, 2.4, -13.5, 0) // Star 1 mid wall-run!
-    addSlab(0, 0.6, -22, 5.2, 5.2, 0.7, 1) // CP 1
+    addStar(2.0, 2.35, -13.5, 0) // Star 1 mid wall-run!
+    addSlab(0, 0.6, -22, 5.8, 5.8, 0.72, 1) // CP 1
 
-    // Left Wall-Run panel -> CP 2
-    addWall(-3.2, 4.4, -30.5, 0.55, 10.5, 4.2)
-    addSlab(0, 1.2, -39, 5.2, 5.2, 0.7, 2) // CP 2
+    // Leg 2 (Turn West -X): Cliffside Wall-Run along X!
+    addBoost(-6.0, 0.6, -22, 4.8, 4.2, -1, 0)
+    addWall(-13.8, 4.4, -25.2, 10.4, 0.55, 4.2)
+    addSlab(-22, 1.2, -22, 5.8, 5.8, 0.72, 2) // CP 2
 
-    // Gliding Horizontal Shuttle Platform across chasm!
-    addMover(0, 1.3, -46.5, 4.2, 4.2, 3.8, 0, 0, 1.35, 0)
-    addStar(3.6, 2.5, -46.5, 1) // Star 2 on shuttle right sweep!
-    addSlab(0, 1.5, -54.5, 5.2, 5.2, 0.7, 3) // CP 3
+    // Leg 3 (Turn North -Z): Moving Shuttle + Rope Net Tower!
+    addMover(-22, 1.3, -29.5, 4.4, 4.4, 3.4, 0, 0, 1.35, 0)
+    addSlab(-22, 1.5, -36.5, 5.2, 4.8)
+    addNet(-22, 6.4, -39.1, 4.2, 5.0, 0.28)
+    addSlab(-22, 6.4, -42, 5.8, 5.8, 0.72, 3) // CP 3
 
-    // Rope Climbing Net ascent tower!
-    addSlab(0, 1.5, -60.5, 4.5, 4.5)
-    addNet(0, 6.4, -62.9, 4.0, 5.0)
-    addSlab(0, 6.4, -65.5, 5.4, 5.4, 0.7, 4) // CP 4
+    // Leg 4 (Turn East +X): Broad Cross-Gorge Crossing + Star Cliff Spur!
+    addBoost(-15.5, 6.4, -42, 4.8, 4.2, 1, 0)
+    addWall(-7.5, 10.2, -45.2, 10.2, 0.55, 4.2)
+    addSlab(0.5, 7.0, -42, 5.2, 5.2)
+    addSlab(0.5, 7.4, -48.5, 4.0, 4.0) // Risk/reward north cliff spur!
+    addStar(0.5, 8.85, -48.5, 1) // Star 2 on cliff spur!
+    addMover(9.0, 7.2, -42, 4.4, 4.4, 2.8, 0, 0, 1.4, 0.8)
+    addSlab(17.5, 7.4, -42, 5.8, 5.8, 0.72, 4) // CP 4
 
-    // Final Trampoline + Dual Wall-Run Sprint to Finish!
-    addTramp(0, 6.4, -71.5, 3.2, 3.2)
-    addWall(3.4, 11.4, -79.5, 0.55, 9.5, 4.4)
-    addStar(2.1, 10.2, -79.5, 2) // Star 3 high wall-run!
-    addSlab(0, 8.2, -88.5, 7, 7, 0.8, 5, true) // CP 5 FINISH
+    // Leg 5 (Turn South +Z): High Canyon Rim Return + Side-Facing Rope Net!
+    addBoost(17.5, 7.4, -35.5, 4.2, 4.8, 0, 1)
+    addWall(20.7, 11.2, -27, 0.55, 10.2, 4.2)
+    addSlab(17.5, 8.0, -18.5, 5.8, 5.8, 0.72, 5) // CP 5
+    addNet(20.6, 13.0, -18.5, 0.28, 5.1, 4.2) // East-facing vertical rope net!
+    addSlab(23.6, 13.0, -18.5, 5.8, 5.8, 0.72, 6) // CP 6 (Sky Rim)
+
+    // Leg 6 (Turn West -X HIGH OVER THE GORGE!)
+    addTramp(17.5, 13.0, -18.5, 3.6, 3.6)
+    addSlab(9.5, 15.8, -18.5, 5.4, 5.4)
+    addWall(1.5, 19.6, -15.3, 10.0, 0.55, 4.2)
+    addSlab(-6.5, 16.4, -18.5, 5.8, 5.8, 0.72, 7) // CP 7
+
+    // Leg 7 (Final Dual Wall-Run Gauntlet North to Gorge Crown!)
+    addBoost(-6.5, 16.4, -25, 4.2, 4.8, 0, -1)
+    addWall(-9.7, 20.2, -33.5, 0.55, 9.6, 4.2)
+    addSlab(-6.5, 17.0, -41.5, 4.8, 4.8)
+    addWall(-3.3, 20.8, -49.5, 0.55, 9.6, 4.2)
+    addStar(-4.5, 19.3, -49.5, 2) // Star 3 high wall-run!
+    addSlab(-6.5, 17.6, -58.5, 7.6, 7.6, 0.85, 8, true) // CP 8 FINISH
     return { def, root, blocks, checkpoints, boosts, crumbles, movers, lasers, stars, spawn: { x: 0, y: 0, z: 1 } }
   }
 
-  // === LEVEL 3: CRUMBLE SKYWAY ===
+  // === LEVEL 3: CRUMBLE SKYWAY (9 CPs · Broad 3-Lane Archipelago, Shatter Drop & Upper Sky Loop) ===
   if (def.id === 'crumble_skyway') {
-    addSlab(0, 0, 1, 7, 7)
-    // Crumbling TNT bridge 1
-    for (let i = 0; i < 4; i++) addCrumble(0, 0, -4.5 - i * 2.55, 2.5, 2.4)
-    addSlab(0, 0.3, -16, 5, 5, 0.7, 1) // CP 1
+    // Leg 1 (North -Z): Crumbling Causeway
+    addSlab(0, 0, 1, 7.4, 7.4)
+    for (let i = 0; i < 4; i++) addCrumble(0, 0, -4.6 - i * 2.6, 2.6, 2.5)
+    addSlab(0, 0.3, -16.5, 5.6, 5.6, 0.72, 1) // CP 1
 
-    // Split crumbling lanes (side lane has Star 1!)
+    // Leg 2 (Broad 3-Lane Crumble Archipelago spanning x = -5.4 .. +5.4!)
     for (let i = 0; i < 4; i++) {
-      addCrumble(-2.6, 0.4 + i * 0.2, -21 - i * 2.7, 2.4, 2.4)
-      addCrumble(2.8, 0.6 + i * 0.2, -21 - i * 2.7, 2.2, 2.2)
+      addCrumble(-5.4, 0.4 + i * 0.2, -22 - i * 2.8, 2.7, 2.5) // Wide safe west lane
+      addCrumble(0, 0.5 + i * 0.2, -22 - i * 2.8, 2.4, 2.4) // Center balanced lane
+      addCrumble(5.4, 0.6 + i * 0.2, -22 - i * 2.8, 2.2, 2.2) // Narrow east Star lane
     }
-    addStar(2.8, 2.0, -26.4, 0) // Star 1 on narrow right crumbling lane!
-    addSlab(0, 1.2, -33.5, 5.2, 5.2, 0.7, 2) // CP 2
+    addStar(5.4, 2.1, -27.6, 0) // Star 1 on narrow east lane!
+    addSlab(0, 1.3, -36, 7.2, 5.4, 0.72, 2) // CP 2
 
-    // Boost into Trampoline -> Soft Landing Mat!
-    addBoost(0, 1.2, -39, 4.0, 4.6)
-    addTramp(0, 1.2, -45.5, 3.4, 3.4)
-    addStar(0, 6.2, -50.5, 1) // Star 2 mid-air!
-    addMat(0, 2.2, -55.5, 5.2, 5.2)
-    addSlab(0, 2.2, -60.5, 5.0, 4.6, 0.7, 3) // CP 3
+    // Leg 3 (Turn East +X): Boost -> Trampoline -> Landing Mat!
+    addBoost(6.4, 1.3, -36, 4.8, 4.2, 1, 0)
+    addTramp(12.6, 1.3, -36, 3.6, 3.6)
+    addMat(20.0, 2.5, -36, 5.2, 5.2)
+    addSlab(25.5, 2.5, -36, 5.6, 5.6, 0.72, 3) // CP 3
 
-    // Diagonal crumbling stepping stones!
+    // Leg 4 (Turn North -Z): Diagonal Crumble Stepping Stones
     const zig = [
-      [-2.8, 2.5, -65.5],
-      [2.6, 2.9, -69],
-      [-2.6, 3.3, -72.5],
-      [2.2, 3.7, -76],
+      [22.8, 2.8, -41.5],
+      [28.0, 3.1, -45.0],
+      [23.0, 3.4, -48.5],
+      [27.5, 3.7, -52.0],
     ]
-    for (const [cx, cy, cz] of zig) addCrumble(cx, cy, cz, 2.6, 2.6)
-    addSlab(0, 4.0, -81.5, 5.2, 5.2, 0.7, 4) // CP 4
+    for (const [cx, cy, cz] of zig) addCrumble(cx, cy, cz, 2.7, 2.7)
+    addSlab(25.5, 4.0, -57.5, 5.8, 5.8, 0.72, 4) // CP 4
 
-    // Final crumbling checkerboard gauntlet + Trampoline finale
-    for (let i = 0; i < 4; i++) {
-      addCrumble(i % 2 ? -1.4 : 1.4, 4.0, -86.5 - i * 2.6, 2.5, 2.4)
+    // Leg 5 (Turn West -X): Broad Double-Wide Checkerboard Bridge + Side Star Trampoline!
+    for (let i = 0; i < 6; i++) {
+      addCrumble(20.0 - i * 3.3, 4.0 + i * 0.06, i % 2 ? -56.0 : -59.0, 2.7, 2.6)
     }
-    addSlab(0, 4.2, -98, 5, 5, 0.7, 5) // CP 5
-    addTramp(0, 4.2, -104, 3.2, 3.2)
-    addStar(0, 9.4, -108.5, 2) // Star 3
-    addSlab(0, 7.6, -113, 7, 7, 0.8, 6, true) // CP 6 FINISH
+    addTramp(13.2, 4.0, -63.0, 3.2, 3.2) // Optional detour trampoline!
+    addStar(13.2, 9.0, -63.0, 1) // Star 2 hovering high above detour!
+    addMat(13.2, 4.1, -55.2, 4.2, 4.2) // Safe recovery mat!
+    addSlab(-2.5, 4.4, -57.5, 5.8, 5.8, 0.72, 5) // CP 5
+
+    // Leg 6 (West Crumble Sprint + Thrilling Drop onto Lower Landing Mat!)
+    for (let i = 0; i < 3; i++) addCrumble(-8.0 - i * 3.2, 4.4, -57.5, 2.6, 2.6)
+    addMat(-20.0, 1.2, -57.5, 5.8, 5.8)
+    addSlab(-20.0, 1.2, -51.0, 5.6, 5.6, 0.72, 6) // CP 6
+
+    // Leg 7 (Turn South +Z): Low Crumble Sprint!
+    for (let i = 0; i < 4; i++) addCrumble(-20.0, 1.3 + i * 0.12, -45.5 + i * 3.0, 2.6, 2.5)
+    addSlab(-20.0, 1.8, -31.5, 5.6, 5.6, 0.72, 7) // CP 7
+
+    // Leg 8 (Turn East +X & Trampoline Cascade BACK OVER Leg 2!)
+    addTramp(-14.0, 1.8, -31.5, 3.6, 3.6)
+    addMat(-6.5, 5.4, -31.5, 5.2, 5.2)
+    addSlab(-0.5, 5.6, -31.5, 5.8, 5.8, 0.72, 8) // CP 8 (Overlooking Archipelago!)
+
+    // Leg 9 (Final Crumble Staircase North + Mega Trampoline Finale!)
+    for (let i = 0; i < 3; i++) addCrumble(-0.5, 6.0 + i * 0.35, -37.2 - i * 3.3, 2.7, 2.6)
+    addTramp(-0.5, 7.0, -49.5, 3.6, 3.6)
+    addStar(-0.5, 12.2, -54.5, 2) // Star 3
+    addSlab(-0.5, 10.6, -59.5, 7.6, 7.6, 0.85, 9, true) // CP 9 FINISH
     return { def, root, blocks, checkpoints, boosts, crumbles, movers, lasers, stars, spawn: { x: 0, y: 0, z: 1 } }
   }
 
-  // === LEVEL 4: PENDULUM SPIRE ===
+  // === LEVEL 4: PENDULUM SPIRE (9 CPs · True 360° Ascending Helical Tower around Hollow Shaft!) ===
   if (def.id === 'pendulum_spire') {
-    addSlab(0, 0, 1, 7, 7)
-    // Deck 1: Jump over sweeping low crimson lasers!
-    addSlab(0, 0, -10, 5.2, 14)
-    addLaser(0, 0, -8, 5.4, 0.55, 2.4, 2.2, 0, 'z')
-    addLaser(0, 0, -13, 5.4, 0.55, 2.4, 2.4, PI, 'z')
-    addSlab(0, 0.4, -20.5, 5.2, 5.2, 0.7, 1) // CP 1
+    // Tier 1 (North Face, y = 0..0.5): Dual Low Laser Deck
+    addSlab(0, 0, 4, 7.4, 7.4)
+    addSlab(0, 0, -7, 5.6, 14)
+    addLaser(0, 0, -4.5, 5.8, 0.55, 2.2, 2.2, 0, 'z')
+    addLaser(0, 0, -9.5, 5.8, 0.55, 2.2, 2.4, PI, 'z')
+    addSlab(0, 0.5, -18, 5.8, 5.8, 0.72, 1) // CP 1
 
-    // Vertical Elevator Shuttle up to Tier 2!
-    addMover(0, 2.4, -27, 4.4, 4.4, 0, 2.0, 0, 1.35, -PI / 2)
-    addStar(0, 5.6, -27, 0) // Star 1 at elevator apex!
-    addSlab(0, 4.2, -34, 5.4, 5.4, 0.7, 2) // CP 2
+    // Tier 2 (Turn East +X, y = 0.5..5.0): Vertical Elevator + East Crawl-Duct & High Laser!
+    addMover(6.5, 2.7, -18, 4.4, 4.4, 0, 2.1, 0, 1.35, -PI / 2)
+    addStar(6.5, 6.0, -18, 0) // Star 1 at elevator apex!
+    addSlab(16.5, 4.8, -18, 13.0, 5.4)
+    addDuct(13.5, 4.8, -18, 3.2, 5.2, true)
+    addLaser(19.5, 4.8, -18, 5.6, 1.18, 1.6, 1.9, 0.7, 'x') // High beam -> X crawl under!
+    addSlab(26.5, 5.0, -18, 5.8, 5.8, 0.72, 2) // CP 2
 
-    // High-beam crawl duct + laser duck!
-    addSlab(0, 4.2, -43.5, 5.2, 12)
-    addDuct(0, 4.2, -42, 5.0, 3.0)
-    addLaser(0, 4.2, -46.8, 5.4, 1.18, 1.5, 1.9, 0.7, 'z')
-    addSlab(0, 4.6, -53, 5.2, 5.2, 0.7, 3) // CP 3
+    // Tier 3 (Turn South +Z, y = 5.0..10.8): Horizontal Shuttle + Wall-Run + Rope Net Ascent!
+    addMover(26.5, 5.2, -10, 4.4, 4.4, 3.2, 0, 0, 1.45, 0)
+    addWall(29.8, 9.0, -1.5, 0.55, 10.0, 4.2)
+    addSlab(26.5, 5.8, 7.5, 5.8, 5.8, 0.72, 3) // CP 3
+    addNet(26.5, 10.8, 10.6, 4.2, 5.1, 0.28)
+    addSlab(26.5, 10.8, 13.8, 5.8, 5.8, 0.72, 4) // CP 4 (Upper SE Corner)
 
-    // Horizontal Shuttle + Wall-Run wrap!
-    addMover(0, 4.8, -60, 4.2, 4.2, 3.5, 0, 0, 1.5, 0)
-    addWall(3.5, 8.6, -68, 0.55, 9.5, 4.2)
-    addStar(2.2, 7.2, -68, 1) // Star 2 on spire wall-run!
-    addSlab(0, 5.6, -76, 5.2, 5.2, 0.7, 4) // CP 4
+    // Tier 4 (Turn West -X across South Sky, y = 10.8..12.0): Alternating X-Laser Gauntlet + Star Balcony!
+    addSlab(15.5, 11.0, 13.8, 14.0, 5.6)
+    addLaser(19.0, 11.0, 13.8, 5.8, 0.55, 2.0, 2.3, 0, 'x')
+    addLaser(12.0, 11.0, 13.8, 5.8, 1.18, 1.8, 2.0, 1.5, 'x')
+    addSlab(4.5, 11.4, 13.8, 5.8, 5.8, 0.72, 5) // CP 5
+    addMover(-4.0, 11.6, 13.8, 4.4, 4.4, 0, 0, 3.0, 1.45, 0.5)
+    addSlab(-4.0, 12.0, 20.5, 4.2, 4.2) // South balcony spur!
+    addStar(-4.0, 13.45, 20.5, 1) // Star 2 on south balcony!
+    addSlab(-12.5, 12.0, 13.8, 5.8, 5.8, 0.72, 6) // CP 6 (Upper SW Corner)
 
-    // Rope Net climb to upper spire!
-    addNet(0, 10.6, -78.8, 4.2, 5.2)
-    addSlab(0, 10.6, -81.5, 5.4, 5.4, 0.7, 5) // CP 5
+    // Tier 5 (Turn North -Z up West Face, y = 12.0..17.0): Trampoline + Laser Deck + Wall-Run!
+    addTramp(-12.5, 12.0, 7.5, 3.6, 3.6)
+    addSlab(-12.5, 15.8, -0.5, 5.6, 7.5)
+    addLaser(-12.5, 15.8, -0.5, 5.8, 0.55, 2.0, 2.4, 0, 'z')
+    addSlab(-12.5, 16.2, -9.5, 5.8, 5.8, 0.72, 7) // CP 7
+    addWall(-15.8, 20.0, -18.0, 0.55, 10.2, 4.2)
+    addSlab(-12.5, 17.0, -26.5, 5.8, 5.8, 0.72, 8) // CP 8 (Upper NW Corner)
 
-    // Twin Trampoline Ascent past high laser to Spire Crown!
-    addTramp(0, 10.6, -88, 3.2, 3.2)
-    addSlab(0, 14.5, -95.5, 5.4, 5.4)
-    addLaser(0, 14.5, -95.5, 5.6, 0.6, 1.8, 2.5, 0, 'z')
-    addTramp(0, 14.5, -101.5, 3.2, 3.2)
-    addStar(0, 20.2, -106, 2) // Star 3
-    addSlab(0, 18.2, -110.5, 7.5, 7.5, 0.8, 6, true) // CP 6 FINISH
-    return { def, root, blocks, checkpoints, boosts, crumbles, movers, lasers, stars, spawn: { x: 0, y: 0, z: 1 } }
+    // Tier 6 (Turn East & Launch South into the Floating Central Spire Crown!)
+    addMover(-6.0, 19.3, -26.5, 4.4, 4.4, 0, 2.1, 0, 1.4, -PI / 2)
+    addSlab(0, 21.2, -26.5, 5.6, 5.6)
+    addTramp(0, 21.2, -20.5, 3.6, 3.6)
+    addStar(0, 26.6, -15.5, 2) // Star 3 soaring into the Crown!
+    addSlab(0, 24.8, -10.5, 8.2, 8.2, 0.9, 9, true) // CP 9 FINISH (Floating Center Crown!)
+    return { def, root, blocks, checkpoints, boosts, crumbles, movers, lasers, stars, spawn: { x: 0, y: 0, z: 4 } }
   }
 
-  // === LEVEL 5: KINETIC APEX (Grand Finale) ===
-  addSlab(0, 0, 1, 7, 7)
-  addBoost(0, 0, -5, 4.2, 4.8)
-  addCrumble(0, 0.3, -11.5, 2.8, 2.8)
-  addCrumble(0, 0.6, -15.5, 2.8, 2.8)
-  addSlab(0, 0.8, -21, 5.2, 5.2, 0.7, 1) // CP 1
+  // === LEVEL 5: KINETIC APEX (10 CPs · Grand Multi-Wing Parkour Fortress Finale) ===
+  // Wing 1 (North Entry)
+  addSlab(0, 0, 1, 7.4, 7.4)
+  addBoost(0, 0, -5, 4.2, 4.8, 0, -1)
+  addCrumble(0, 0.25, -10.8, 2.8, 2.7)
+  addCrumble(0, 0.5, -14.2, 2.8, 2.7)
+  addSlab(0, 0.8, -20.5, 5.6, 5.6, 0.72, 1) // CP 1
 
-  // Wall-run + Laser gauntlet!
-  addWall(-3.3, 4.6, -29.5, 0.55, 10.5, 4.2)
+  // Wing 2 (North Wall-Run & Laser Deck)
+  addWall(-3.3, 4.6, -29.5, 0.55, 10.4, 4.2)
   addStar(-2.0, 3.1, -29.5, 0) // Star 1
-  addSlab(0, 1.4, -39, 5.2, 7.5, 0.7, 2) // CP 2
-  addLaser(0, 1.4, -40.5, 5.4, 0.55, 1.8, 2.6, 0, 'z')
+  addSlab(0, 1.4, -39.5, 5.8, 8.0, 0.72, 2) // CP 2
+  addLaser(0, 1.4, -40.5, 6.0, 0.55, 2.0, 2.5, 0, 'z')
 
-  // Moving Shuttle -> Crawl Duct -> Crumble Jump
-  addMover(0, 1.6, -47.5, 4.2, 4.2, 3.6, 0, 0, 1.6, 0)
-  addSlab(0, 2.0, -56, 5.2, 8.0)
-  addDuct(0, 2.0, -56, 5.0, 3.2)
-  addSlab(0, 2.4, -64.5, 5.2, 5.2, 0.7, 3) // CP 3
+  // Wing 3 (Turn East +X): Shuttle + Crawl Duct!
+  addMover(7.5, 1.6, -39.5, 4.4, 4.4, 0, 0, 3.2, 1.55, 0)
+  addSlab(14.5, 1.8, -39.5, 7.6, 5.2)
+  addDuct(14.5, 1.8, -39.5, 3.2, 5.0, true)
+  addSlab(22.0, 2.0, -39.5, 5.8, 5.8, 0.72, 3) // CP 3
 
-  // Rope Net + Vertical Lift + Sky Trampoline
-  addNet(0, 7.4, -67.3, 4.2, 5.2)
-  addSlab(0, 7.4, -70.5, 5.4, 5.4, 0.7, 4) // CP 4
-  addMover(0, 9.2, -77.5, 4.2, 4.2, 0, 1.9, 0, 1.5, 0)
-  addStar(0, 12.2, -77.5, 1) // Star 2
-  addSlab(0, 10.6, -84.5, 5.2, 5.2, 0.7, 5) // CP 5
+  // Wing 4 (Turn South +Z): Crumble Stepping Stones + East Rampart Rope Net!
+  addCrumble(22.0, 2.05, -34.0, 2.7, 2.6)
+  addCrumble(22.0, 2.1, -30.6, 2.7, 2.6)
+  addCrumble(22.0, 2.15, -27.2, 2.7, 2.6)
+  addSlab(22.0, 2.2, -23.6, 5.0, 4.2)
+  addNet(22.0, 7.2, -21.2, 4.2, 5.1, 0.28)
+  addSlab(22.0, 7.2, -18.5, 5.8, 5.8, 0.72, 4) // CP 4 (East Rampart)
 
-  // Final Crumble + Boost + Mega Trampoline Sky Arch!
-  addBoost(0, 10.6, -90, 4.0, 4.4)
-  for (let i = 0; i < 3; i++) addCrumble(0, 10.8, -96 - i * 2.9, 2.6, 2.5)
-  addTramp(0, 11.0, -106, 3.5, 3.5)
-  addStar(0, 16.8, -111, 2) // Star 3
-  addSlab(0, 14.8, -116, 8.0, 8.0, 0.9, 6, true) // CP 6 FINISH
+  // Wing 5 (Turn West -X): High Cross-Bridge DIRECTLY OVER CP 1!
+  addBoost(15.5, 7.2, -18.5, 5.0, 4.4, -1, 0)
+  addSlab(7.5, 7.6, -18.5, 9.6, 5.2)
+  addLaser(7.5, 7.6, -18.5, 5.4, 0.55, 2.5, 2.4, 0, 'x')
+  addSlab(0, 8.0, -18.5, 5.8, 5.8, 0.72, 5) // CP 5 (Center High Bridge)
+
+  // Wing 6 (Continue West -X): Wall-Run along X + Crumble Span to West Bastion!
+  addWall(-8.5, 11.8, -21.7, 10.2, 0.55, 4.2)
+  addCrumble(-15.5, 8.4, -18.5, 2.7, 2.7)
+  addCrumble(-18.6, 8.6, -18.5, 2.7, 2.7)
+  addSlab(-23.0, 8.8, -18.5, 5.8, 5.8, 0.72, 6) // CP 6 (West Bastion)
+
+  // Wing 7 (Turn North -Z): Trampoline + Landing Mat + Vertical Elevator!
+  addTramp(-23.0, 8.8, -24.5, 3.6, 3.6)
+  addMat(-23.0, 12.2, -31.5, 5.2, 5.2)
+  addMover(-23.0, 13.4, -37.8, 4.4, 4.4, 0, 1.8, 0, 1.45, 0)
+  addStar(-23.0, 16.5, -37.8, 1) // Star 2 at elevator apex!
+  addSlab(-23.0, 14.8, -44.5, 5.8, 5.8, 0.72, 7) // CP 7 (NW Citadel Tower)
+
+  // Wing 8 (Turn East +X): Upper Crumble & Vault Rail Causeway!
+  addCrumble(-17.0, 15.0, -44.5, 2.7, 2.7)
+  addCrumble(-13.6, 15.2, -44.5, 2.7, 2.7)
+  addCrumble(-10.2, 15.4, -44.5, 2.7, 2.7)
+  addSlab(-5.5, 15.5, -44.5, 5.4, 5.4)
+  addRail(-5.5, 15.5, -44.5, 0.18, 4.2)
+  addSlab(1.5, 15.8, -44.5, 5.8, 5.8, 0.72, 8) // CP 8
+
+  // Wing 9 (Turn North -Z): Rope Net Ascent to Sky Runway!
+  addSlab(1.5, 15.8, -51.0, 5.0, 5.0)
+  addNet(1.5, 20.8, -53.8, 4.2, 5.1, 0.28)
+  addSlab(1.5, 20.8, -57.0, 5.8, 5.8, 0.72, 9) // CP 9
+
+  // Wing 10 (Grand Apex Citadel Sky-Leap!)
+  addBoost(1.5, 20.8, -63.5, 4.4, 5.0, 0, -1)
+  for (let i = 0; i < 3; i++) addCrumble(1.5, 21.0, -69.5 - i * 3.0, 2.7, 2.6)
+  addTramp(1.5, 21.2, -79.5, 3.8, 3.8)
+  addStar(1.5, 27.0, -84.5, 2) // Star 3
+  addSlab(1.5, 25.0, -89.5, 8.4, 8.4, 0.9, 10, true) // CP 10 FINISH
   return { def, root, blocks, checkpoints, boosts, crumbles, movers, lasers, stars, spawn: { x: 0, y: 0, z: 1 } }
 }
 
@@ -840,7 +1001,7 @@ export class PlayCampaignSystem {
         c.mesh.position.set(c.baseX, c.baseY - c.h / 2, c.baseZ)
         c.mesh.rotation.set(0, 0, 0)
         c.strip.visible = true
-        c.strip.position.set(c.baseX, c.baseY - 0.01, c.baseZ)
+        c.strip.position.set(c.baseX, c.baseY + 0.027, c.baseZ)
         dirty = true
       }
     }
@@ -932,7 +1093,7 @@ export class PlayCampaignSystem {
       m.y = ny
       m.z = nz
       m.mesh.position.set(m.x, m.y - m.h / 2, m.z)
-      m.trim.position.set(m.x, m.y + 0.01, m.z)
+      m.trim.position.set(m.x, m.y - 0.1, m.z)
       if (p.floor === m) {
         p.x += m.dx
         p.y += m.dy
@@ -940,7 +1101,7 @@ export class PlayCampaignSystem {
       }
     }
 
-    // 4. Sweeping Crimson Hazard Beams (jump over low beams or X-crawl under high beams!)
+    // 4. Sweeping Crimson Hazard Beams (axis-aware! Jump over low beams or X-crawl under high beams!)
     for (const l of this.active.lasers) {
       const off = sin(this.time * l.speed + l.phase) * l.sweepAmp
       l.x = l.baseX + (l.axis === 'x' ? off : 0)
@@ -948,15 +1109,13 @@ export class PlayCampaignSystem {
       l.mesh.position.set(l.x, l.y, l.z)
       if (this.laserCool <= 0) {
         const headH = p.action === 'Prone' ? 0.56 : p.keys.KeyC ? 1.2 : 1.75
-        if (
-          abs(p.x - l.x) < l.w / 2 + 0.2 &&
-          abs(p.z - l.z) < 0.34 &&
-          l.y > p.y + 0.08 &&
-          l.y < p.y + headH
-        ) {
+        const hitX = abs(p.x - l.x) < (l.axis === 'z' ? l.w / 2 + 0.2 : 0.34)
+        const hitZ = abs(p.z - l.z) < (l.axis === 'z' ? 0.34 : (l.d || l.w) / 2 + 0.2)
+        if (hitX && hitZ && l.y > p.y + 0.08 && l.y < p.y + headH) {
           this.laserCool = 0.65
           p.vy = max(p.vy, 4.2)
-          p.vz += 5.5
+          if (l.axis === 'x') p.vx += (p.x >= l.x ? 1 : -1) * 5.5
+          else p.vz += (p.z >= l.z ? 1 : -1) * 5.5
           p.floor = null
           p.camKick = { x: 0.7, y: -0.9 }
           audio.playCombatSfx('punchHit')
@@ -984,7 +1143,7 @@ export class PlayCampaignSystem {
         c.mesh.position.x = c.baseX + (Math.random() - 0.5) * shake
         c.mesh.position.y = c.baseY - c.h / 2 - (c.state === 'cracking' ? 0.08 : 0.02)
         c.mesh.position.z = c.baseZ + (Math.random() - 0.5) * shake
-        c.strip.position.set(c.mesh.position.x, c.mesh.position.y + c.h / 2 - 0.01, c.mesh.position.z)
+        c.strip.position.set(c.mesh.position.x, c.mesh.position.y + c.h / 2 + 0.027, c.mesh.position.z)
         if (c.timer >= 0.74) {
           c.state = 'gone'
           c.fallV = -2.0

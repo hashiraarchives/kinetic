@@ -3,7 +3,7 @@ import * as T from './three.js'
 const $ = (id) => document.getElementById(id),
   canvas = document.querySelector('canvas'),
   scene = new T.Scene(),
-  cam = new T.PerspectiveCamera(80, 1, 0.04, 450),
+  cam = new T.PerspectiveCamera(80, 1, 0.12, 450),
   r = makeRenderer(canvas)
 const V = T.Vector3,
   pi = Math.PI,
@@ -198,18 +198,18 @@ function slab(x, y, z, w, d, number = 0) {
       )
     }
   for (let s of [-1, 1]) {
-    box(x + s * (w / 2 - 0.12), y + 0.008, z, 0.15, 0.018, d, orange)
+    box(x + s * (w / 2 - 0.12), y + 0.024, z, 0.15, 0.016, d, orange)
     box(
       x + s * (w / 2 - 0.12),
       y - 0.44,
-      z + d / 2 + 0.01,
+      z + d / 2 + 0.02,
       0.16,
       0.9,
       0.025,
       orange,
     )
   }
-  box(x, y - 0.19, z + d / 2 + 0.02, w, 0.22, 0.03, orange)
+  box(x, y - 0.19, z + d / 2 + 0.03, w, 0.22, 0.03, orange)
   if (number) {
     route.push(b)
     const sign = new T.MeshBasicMaterial({
@@ -346,11 +346,11 @@ for (const b of [deck, roof]) {
 }
 function zone(h, z, d, c) {
   for (let s of [-1, 1]) {
-    box(0, h + 0.012, z + (s * d) / 2, 2.4, 0.02, 0.08, c)
-    box(s * 1.16, h + 0.012, z, 0.08, 0.02, d, c)
+    box(0, h + 0.024, z + (s * d) / 2, 2.4, 0.016, 0.08, c)
+    box(s * 1.16, h + 0.024, z, 0.08, 0.016, d - 0.12, c)
   }
   for (let j = -3; j <= 3; j++)
-    box(j * 0.285, h + 0.011, z, 0.085, 0.018, d * 0.65, c).rotation.y = -0.35
+    box(j * 0.285, h + 0.022, z, 0.085, 0.014, d * 0.65, c).rotation.y = -0.35
 }
 zone(0, -2.21, 0.95, orange)
 zone(0, -7.08, 1.25, orange)
@@ -422,14 +422,14 @@ function tTrampoline(tx, ty, tz, tw = 3.2, td = 3.2) {
   const b = { x: tx, y: ty + 0.36, z: tz, w: tw, d: td, h: 0.36, kind: 11 }
   blocks.push(b)
   for (const s of [-1, 1]) {
-    box(tx + s * (tw / 2 - 0.14), ty + 0.18, tz, 0.28, 0.36, td, dark)
-    box(tx, ty + 0.18, tz + s * (td / 2 - 0.14), tw, 0.36, 0.28, dark)
-    box(tx + s * (tw / 2 - 0.08), ty + 0.36, tz, 0.12, 0.04, td, tMint)
-    box(tx, ty + 0.36, tz + s * (td / 2 - 0.08), tw, 0.04, 0.12, tMint)
+    box(tx + s * (tw / 2 - 0.14), ty + 0.16, tz, 0.28, 0.32, td, dark)
+    box(tx, ty + 0.16, tz + s * (td / 2 - 0.14), tw - 0.56, 0.32, 0.28, dark)
+    box(tx + s * (tw / 2 - 0.08), ty + 0.355, tz, 0.12, 0.03, td, tMint)
+    box(tx, ty + 0.355, tz + s * (td / 2 - 0.08), tw - 0.28, 0.03, 0.12, tMint)
   }
-  box(tx, ty + 0.29, tz, tw - 0.45, 0.14, td - 0.45, 0x1d293e)
-  box(tx, ty + 0.37, tz, tw - 0.9, 0.025, td - 0.9, orange)
-  box(tx, ty + 0.38, tz, tw - 1.7, 0.025, td - 1.7, tMint)
+  box(tx, ty + 0.26, tz, tw - 0.56, 0.16, td - 0.56, 0x1d293e)
+  box(tx, ty + 0.365, tz, tw - 0.9, 0.018, td - 0.9, orange)
+  box(tx, ty + 0.392, tz, tw - 1.7, 0.018, td - 1.7, tMint)
   return b
 }
 function tNet(nx, ny, nz, nw, nh, nd) {

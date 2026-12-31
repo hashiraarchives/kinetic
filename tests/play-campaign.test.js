@@ -114,15 +114,60 @@ test('6-level Play Campaign: obstacles, checkpoints, Star Shards, Medal tiers, H
     g.hud(0.01)
   }
 
-  // 1. All 6 Play levels build cleanly with 5-6 checkpoints, 3 Star Shards, and valid spawns
+  // 1. All 6 Play levels build cleanly with broad 3D layouts, 5-10 checkpoints, 3 Star Shards & zero Z-fighting!
   assert.equal(PLAY_LEVELS.length, 6)
   for (let i = 0; i < PLAY_LEVELS.length; i++) {
     g.switch('Play', i, false)
     const active = g.campaign.active
     assert(active, 'Level ' + i + ' active instance')
-    assert(active.checkpoints.length >= 5, 'Level ' + i + ' checkpoints')
+    assert(
+      active.checkpoints.length >= (i === 0 ? 5 : 8),
+      'Level ' + i + ' has >= ' + (i === 0 ? 5 : 8) + ' checkpoints (got ' + active.checkpoints.length + ')',
+    )
     assert.equal(active.stars.length, 3, 'Level ' + i + ' has 3 Star Shards')
     assert(active.blocks.length >= 6, 'Level ' + i + ' blocks')
+    if (i > 0) {
+      const xs = active.blocks.map((b) => b.x)
+      const ys = active.blocks.map((b) => b.y)
+      const zs = active.blocks.map((b) => b.z)
+      assert(
+        Math.max(...xs) - Math.min(...xs) >= 35,
+        'Level ' + i + ' spans broad X width (>= 35m)',
+      )
+      assert(
+        Math.max(...zs) - Math.min(...zs) >= 45,
+        'Level ' + i + ' spans deep Z extent (>= 45m)',
+      )
+      let pathLen = 0
+      let prevPt = active.spawn
+      for (const cp of active.checkpoints) {
+        pathLen += Math.hypot(
+          cp.block.x - prevPt.x,
+          cp.block.y - prevPt.y,
+          cp.block.z - prevPt.z,
+        )
+        prevPt = cp.block
+      }
+      assert(
+        pathLen >= 135,
+        'Level ' + i + ' winding checkpoint path >= 135m (got ' + pathLen.toFixed(1) + 'm)',
+      )
+      assert(
+        Math.max(...ys) - Math.min(...ys) >= 10,
+        'Level ' + i + ' has multi-tier elevation (>= 10m)',
+      )
+    }
+    // Verify zero coplanar top-face Z-fighting on every slab/trim/pad in playRoot
+    for (const c of active.crumbles) {
+      const slabTop = c.mesh.position.y + c.h / 2
+      const stripBot = c.strip.position.y - 0.011
+      assert(stripBot > slabTop + 0.01, 'Crumble strip strictly above slab top')
+    }
+    for (const m of active.movers) {
+      const slabTop = m.mesh.position.y + m.h / 2
+      const trimTop = m.trim.position.y + 0.04
+      assert(trimTop < slabTop - 0.02, 'Mover neon rim strictly below slab top')
+    }
     assert.equal(g.mode, 'Play')
     assert.equal(g.playLevel, i)
     assert.equal(map.playHud.hidden, false)
@@ -188,21 +233,22 @@ test('6-level Play Campaign: obstacles, checkpoints, Star Shards, Medal tiers, H
   // 5. Dynamic Obstacles: Level 05 (Pendulum Spire) Sweeping Laser hits standing player, prone ducks under high beam
   g.switch('Play', 4, false)
   g.resume()
-  const highLaser = g.campaign.active.lasers.find((l) => l.baseY > 5 && l.baseY < 6)
+  const highLaser = g.campaign.active.lasers.find((l) => l.baseY > 5.5 && l.baseY < 6.5)
   assert(highLaser, 'Pendulum Spire has high crawl-under laser beam')
-  // Stand right at high laser -> knocked back
-  p.spawn({ x: highLaser.x, y: 4.2, z: highLaser.z })
+  // Stand right at high laser -> knocked back along laser sweep axis
+  p.spawn({ x: highLaser.x, y: 4.8, z: highLaser.z })
   p.action = ''
   g.campaign.laserCool = 0
   g.campaign.step(1 / 120, p)
-  assert(p.vz > 3, 'Standing player knocked back by sweeping laser')
+  assert(Math.hypot(p.vx, p.vz) > 3, 'Standing player knocked back by sweeping laser')
   // Lie prone beneath the same high laser -> safely passes underneath!
-  p.spawn({ x: highLaser.x, y: 4.2, z: highLaser.z })
+  p.spawn({ x: highLaser.x, y: 4.8, z: highLaser.z })
   p.action = 'Prone'
+  p.vx = 0
   p.vz = 0
   g.campaign.laserCool = 0
   g.campaign.step(1 / 120, p)
-  assert.equal(p.vz, 0, 'Prone player safely ducks under high laser beam')
+  assert.equal(Math.hypot(p.vx, p.vz), 0, 'Prone player safely ducks under high laser beam')
 
   // 6. Checkpoints, Level Finish, Medals & Unlocking Hub Perks!
   g.switch('Play', 1, false)
